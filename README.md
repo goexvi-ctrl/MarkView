@@ -125,6 +125,11 @@ single-window tabbed viewer.
   (documents open in place; MarkView also appears in other apps' share sheets
   and "Open in" menus for Markdown files), or via internal links between
   documents. Reopening a file you already have open selects its tab.
+- **Share a link** from Safari (or any app) to MarkView to read what it leads
+  to: the text is downloaded and shown as a tab, and the copy is deleted when
+  the tab closes. A file's page on GitHub gives the file itself. Markdown is
+  rendered; other text, such as HTML, shows as it is. The download does not
+  use Safari's logins, and relative images are not fetched.
 - Pinch to zoom, or use the toolbar to change the font size (remembered
   per document), search the page, and adjust settings. Web links open in
   Safari. Each tab remembers its scroll position.

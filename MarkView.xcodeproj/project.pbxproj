@@ -60,6 +60,10 @@
 		5FPADB19000000000000CCCC /* MarkViewURLParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPADF10000000000000CCCC /* MarkViewURLParser.swift */; };
 		5FPADB20000000000000CCCC /* DocumentTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPADF11000000000000CCCC /* DocumentTabs.swift */; };
 		5FPADB21000000000000CCCC /* FileWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001022000000000000BBBB /* FileWatcher.swift */; };
+		5FSHRE01000000000000CCCC /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FSHRE02000000000000CCCC /* ShareViewController.swift */; };
+		5FSHRE03000000000000CCCC /* MarkViewShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5FSHRE04000000000000CCCC /* MarkViewShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5FSHRE10000000000000CCCC /* SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FSHRE12000000000000CCCC /* SharedInbox.swift */; };
+		5FSHRE11000000000000CCCC /* SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FSHRE12000000000000CCCC /* SharedInbox.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -70,7 +74,28 @@
 			remoteGlobalIDString = 5F000001000000000000BBBB;
 			remoteInfo = MarkView;
 		};
+		5FSHRE0D000000000000CCCC /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5F00PROJ000000000000BBBB /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5FSHRE0A000000000000CCCC;
+			remoteInfo = MarkViewShare;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		5FSHRE08000000000000CCCC /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5FSHRE03000000000000CCCC /* MarkViewShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		5F001001000000000000BBBB /* MarkViewApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkViewApp.swift; sourceTree = "<group>"; };
@@ -120,6 +145,10 @@
 		5FPADF08000000000000CCCC /* LocalImageRewriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalImageRewriter.swift; sourceTree = "<group>"; };
 		5FSECF01000000000000DDDD /* LocalImagePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalImagePolicy.swift; sourceTree = "<group>"; };
 		5FPADF09000000000000CCCC /* MarkViewPad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MarkViewPad.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5FSHRE02000000000000CCCC /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		5FSHRE04000000000000CCCC /* MarkViewShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MarkViewShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5FSHRE05000000000000CCCC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5FSHRE12000000000000CCCC /* SharedInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedInbox.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -155,6 +184,7 @@
 			children = (
 				5F001070000000000000BBBB /* MarkView.app */,
 				5FPADF09000000000000CCCC /* MarkViewPad.app */,
+				5FSHRE04000000000000CCCC /* MarkViewShare.appex */,
 				5F001071000000000000BBBB /* MarkViewTests.xctest */,
 			);
 			name = Products;
@@ -168,6 +198,7 @@
 				5F00GRPA000000000000BBBB /* Tests */,
 				5F001060000000000000BBBB /* Info.plist */,
 				5FPADF06000000000000CCCC /* Info-iPad.plist */,
+				5FSHRE07000000000000CCCC /* ShareExtension */,
 				5F001061000000000000BBBB /* MarkView.entitlements */,
 				5F00GRP0000000000000BBBB /* Products */,
 			);
@@ -284,6 +315,16 @@
 			path = iOS;
 			sourceTree = "<group>";
 		};
+		5FSHRE07000000000000CCCC /* ShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				5FSHRE02000000000000CCCC /* ShareViewController.swift */,
+				5FSHRE12000000000000CCCC /* SharedInbox.swift */,
+				5FSHRE05000000000000CCCC /* Info.plist */,
+			);
+			path = ShareExtension;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -333,10 +374,12 @@
 				5FPADS01000000000000CCCC /* Sources */,
 				5FPADW01000000000000CCCC /* Frameworks */,
 				5FPADR01000000000000CCCC /* Resources */,
+				5FSHRE08000000000000CCCC /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				5FSHRE09000000000000CCCC /* PBXTargetDependency */,
 			);
 			name = MarkViewPad;
 			packageProductDependencies = (
@@ -345,6 +388,21 @@
 			productName = MarkViewPad;
 			productReference = 5FPADF09000000000000CCCC /* MarkViewPad.app */;
 			productType = "com.apple.product-type.application";
+		};
+		5FSHRE0A000000000000CCCC /* MarkViewShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5FSHRE0B000000000000CCCC /* Build configuration list for PBXNativeTarget "MarkViewShare" */;
+			buildPhases = (
+				5FSHRE0C000000000000CCCC /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MarkViewShare;
+			productName = MarkViewShare;
+			productReference = 5FSHRE04000000000000CCCC /* MarkViewShare.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -387,6 +445,7 @@
 			targets = (
 				5F000001000000000000BBBB /* MarkView */,
 				5FPADT01000000000000CCCC /* MarkViewPad */,
+				5FSHRE0A000000000000CCCC /* MarkViewShare */,
 				5F000002000000000000BBBB /* MarkViewTests */,
 			);
 		};
@@ -484,6 +543,7 @@
 			files = (
 				5FPADB01000000000000CCCC /* MarkViewPadApp.swift in Sources */,
 				5FPADB20000000000000CCCC /* DocumentTabs.swift in Sources */,
+				5FSHRE11000000000000CCCC /* SharedInbox.swift in Sources */,
 				5FPADB03000000000000CCCC /* DocumentViewerView.swift in Sources */,
 				5FPADB04000000000000CCCC /* PadWebView.swift in Sources */,
 				5FPADB05000000000000CCCC /* PadSettingsView.swift in Sources */,
@@ -503,6 +563,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5FSHRE0C000000000000CCCC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5FSHRE01000000000000CCCC /* ShareViewController.swift in Sources */,
+				5FSHRE10000000000000CCCC /* SharedInbox.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -510,6 +579,11 @@
 			isa = PBXTargetDependency;
 			target = 5F000001000000000000BBBB /* MarkView */;
 			targetProxy = 5F000051000000000000BBBB /* PBXContainerItemProxy */;
+		};
+		5FSHRE09000000000000CCCC /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5FSHRE0A000000000000CCCC /* MarkViewShare */;
+			targetProxy = 5FSHRE0D000000000000CCCC /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -769,6 +843,64 @@
 			};
 			name = Release;
 		};
+		5FSHRE0E000000000000CCCC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = MarkViewPad.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 995KQW742E;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.markview.MarkViewPad.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		5FSHRE0F000000000000CCCC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = MarkViewPad.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 995KQW742E;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.markview.MarkViewPad.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -804,6 +936,15 @@
 			buildConfigurations = (
 				5FPADC01000000000000CCCC /* Debug */,
 				5FPADC02000000000000CCCC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5FSHRE0B000000000000CCCC /* Build configuration list for PBXNativeTarget "MarkViewShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5FSHRE0E000000000000CCCC /* Debug */,
+				5FSHRE0F000000000000CCCC /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

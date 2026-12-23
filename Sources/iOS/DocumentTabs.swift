@@ -54,9 +54,11 @@ final class DocumentTabsModel: ObservableObject {
     /// Opens a file-backed tab (Files app, file picker, internal links,
     /// markview://...?file=). Re-selects an existing tab for the same file,
     /// re-reading the file in case it changed unseen.
+    /// fileType overrides the choice by extension (.txt plain, else Markdown).
     /// Returns an error message on failure.
     @discardableResult
-    func openFile(_ url: URL, deleteOnClose: Bool = false) -> String? {
+    func openFile(_ url: URL, deleteOnClose: Bool = false,
+                  fileType: MarkdownDocument.FileType? = nil) -> String? {
         let canonical = DocumentKey(url: url).canonicalPath
         if let index = documents.firstIndex(where: { $0.canonicalPath == canonical }) {
             if deleteOnClose { documents[index].deleteOnClose = true }
@@ -84,7 +86,8 @@ final class DocumentTabsModel: ObservableObject {
             fileURL: url,
             displayName: url.lastPathComponent,
             text: text,
-            fileType: url.pathExtension.lowercased() == "txt" ? .plainText : .markdown,
+            fileType: fileType
+                ?? (url.pathExtension.lowercased() == "txt" ? .plainText : .markdown),
             usedLossyEncoding: lossy,
             holdsSecurityScope: scoped,
             canonicalPath: canonical,
@@ -97,6 +100,21 @@ final class DocumentTabsModel: ObservableObject {
             self?.reload(id)
         }
         return nil
+    }
+
+    /// Opens what the share extension left in the app group. Anything textual
+    /// can arrive, so only names that say Markdown (or say nothing) render as
+    /// Markdown; the rest (HTML, source code) shows as plain text.
+    /// Returns an error message if a document could not be opened.
+    func openShared() -> String? {
+        let markdown: Set = ["", "md", "markdown", "mdown", "mdwn", "mkd", "mkdn"]
+        var failed: String?
+        for url in SharedInbox.take() {
+            let type: MarkdownDocument.FileType =
+                markdown.contains(url.pathExtension.lowercased()) ? .markdown : .plainText
+            if let error = openFile(url, deleteOnClose: true, fileType: type) { failed = error }
+        }
+        return failed
     }
 
     /// Re-reads a file-backed tab's file. A file that has gone (deleted,
@@ -178,6 +196,7 @@ struct DocumentTabsView: View {
     @StateObject private var model = DocumentTabsModel()
     @State private var showImporter = false
     @State private var bannerText: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -212,6 +231,11 @@ struct DocumentTabsView: View {
             }
         }
         .onOpenURL { url in handleIncoming(url) }
+        // Shared documents are taken whenever the app comes forward, so one is
+        // not lost if the extension could not open the app.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { openShared() }
+        }
         .overlay(alignment: .top) { bannerOverlay }
         #if DEBUG
         // Headless test hook: space-separated URLs injected via the launch
@@ -236,8 +260,14 @@ struct DocumentTabsView: View {
 
     // MARK: - Incoming URLs (Files app opens + markview:// scheme)
 
+    private func openShared() {
+        if let error = model.openShared() { showBanner(error) }
+    }
+
     private func handleIncoming(_ url: URL) {
-        if url.scheme?.lowercased() == "markview" {
+        if SharedInbox.isOpenURL(url) {
+            openShared()
+        } else if url.scheme?.lowercased() == "markview" {
             switch MarkViewURLParser.parse(url) {
             case .success(let payload):
                 model.open(payload: payload)

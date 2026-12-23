@@ -77,6 +77,14 @@ wherever a Markdown or text file is shared:
 - **Drag and drop**: expose the markdown as a draggable `NSItemProvider`
   file representation; the user drops it on MarkView in Split View.
 
+- **Links**: sharing an http(s) URL offers MarkView through its share
+  extension (`ShareExtension/`), which downloads the text, leaves it in
+  `ShareInbox` in the app group and opens `markview://shared`; the app shows
+  it as a tab and deletes it on close. The extension also takes text files
+  that are not plain text (HTML, JSON). It leaves out Markdown and plain text
+  files, because the share sheet lists only the extension when both apply,
+  and the document types above open those in place.
+
 The file extension (`.md`, `.markdown`, `.txt`) or UTI is what routes the
 file to MarkView - a markdown string typed as plain text in a share sheet
 will not offer MarkView; share a *file*.
