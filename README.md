@@ -131,7 +131,8 @@ single-window tabbed viewer.
   rendered; other text, such as HTML, shows as it is. The download does not
   use Safari's logins, and relative images are not fetched.
 - Pinch to zoom, or use the toolbar to change the font size (remembered
-  per document), search the page, and adjust settings. Web links open in
+  per document), search the page (or press `⌘F` on a keyboard), and adjust
+  settings. Web links open in
   Safari. Each tab remembers its scroll position.
 - Other apps can hand content over programmatically with the `markview://`
   URL scheme (this launches MarkView if needed and shows the content as a

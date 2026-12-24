@@ -105,8 +105,11 @@ struct DocumentViewerView: View {
             Button {
                 proxy.presentFind()
             } label: {
-                Image(systemName: "magnifyingglass")
+                Label("Find", systemImage: "magnifyingglass")
             }
+            .keyboardShortcut("f", modifiers: .command)
+            // The shortcut would otherwise open find behind the settings sheet.
+            .disabled(showSettings)
             Menu {
                 Button("Increase Font Size") { proxy.zoomIn() }
                 Button("Decrease Font Size") { proxy.zoomOut() }
