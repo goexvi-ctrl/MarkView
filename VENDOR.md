@@ -13,3 +13,6 @@ reference implementation (not a reimplementation) for full syntax support and fi
 
 cmark-gfm generated files (config.h, cmark-gfm_version.h, cmark-gfm_export.h) were created
 manually from the cmake templates with values for 0.29.0.gfm.13.
+
+The licenses of all of these, and of the packages compiled into mermaid.min.js, are in
+THIRD_PARTY_LICENSES. Update that file when a library here changes.
