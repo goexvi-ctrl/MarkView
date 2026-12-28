@@ -148,7 +148,7 @@ struct GoldenRendererTests {
 
     @Test("Inline math backslash preserved")
     func inlineMathBackslash() {
-        // cmark halves \\ -> \ — pre-processor must double them back first.
+        // cmark must not see the formula: it would halve \\ -> \.
         let md = "$\\frac{1}{2}$"
         let out = html(md)
         // The raw LaTeX should appear somewhere (KaTeX renders client-side)

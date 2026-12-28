@@ -31,6 +31,8 @@ struct DocumentViewerView: View {
 
     @ObservedObject private var settings = SettingsStore.shared
     @StateObject private var proxy = WebViewProxy()
+    // Whether dollar signs can mean math; remembered per file.
+    @State private var typesetsMath: Bool
     @State private var bannerText: String?
     @State private var showSettings = false
     @State private var linkedDocument: LinkedDocument?
@@ -49,6 +51,7 @@ struct DocumentViewerView: View {
         self.fileTypeOverride = fileTypeOverride
         self.scrollY = scrollY
         self.onOpenMarkdownFile = onOpenMarkdownFile
+        _typesetsMath = State(initialValue: fileURL.flatMap { Remembered.math[DocumentKey(url: $0)] } ?? true)
     }
 
     private var fileType: MarkdownDocument.FileType {
@@ -62,6 +65,7 @@ struct DocumentViewerView: View {
             fileType: fileType,
             fileURL: fileURL,
             allowUnsafeHTML: settings.allowUnsafeHTML,
+            math: typesetsMath,
             proxy: proxy,
             scrollY: scrollY,
             onEvent: handle(event:)
@@ -88,6 +92,9 @@ struct DocumentViewerView: View {
         }
         .onChange(of: settings.defaultFontSize) { proxy.applySettings() }
         .onChange(of: settings.defaultCodeMode) { proxy.applySettings() }
+        .onChange(of: typesetsMath) {
+            if let fileURL { Remembered.math[DocumentKey(url: fileURL)] = typesetsMath ? nil : false }
+        }
         .preferredColorScheme(preferredScheme)
     }
 
@@ -110,6 +117,12 @@ struct DocumentViewerView: View {
             .keyboardShortcut("f", modifiers: .command)
             // The shortcut would otherwise open find behind the settings sheet.
             .disabled(showSettings)
+            // With math off nobody looks for formulas, so the way back stays.
+            if proxy.pageHasMath || !typesetsMath {
+                Toggle(isOn: $typesetsMath) {
+                    Label("Typeset Formulas", systemImage: "function")
+                }
+            }
             Menu {
                 Button("Increase Font Size") { proxy.zoomIn() }
                 Button("Decrease Font Size") { proxy.zoomOut() }

@@ -16,6 +16,7 @@ let package = Package(
             path: "Sources",
             sources: [
                 "Model/DocumentKey.swift",
+                "Model/FileWatcher.swift",
                 "Model/GitClient.swift",
                 "Model/MarkdownDocument.swift",
                 "Render/DiffAnnotator.swift",
@@ -27,6 +28,7 @@ let package = Package(
                 "Render/MarkdownRenderer.swift",
                 "Render/MarkdownScanner.swift",
                 "Render/PageBridge.swift",
+                "Settings/SettingsStore.swift",
                 "iOS/MarkViewURLParser.swift",
             ]
         ),

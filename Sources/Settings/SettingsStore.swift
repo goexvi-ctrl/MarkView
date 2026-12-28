@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Combine
 
@@ -69,53 +70,93 @@ final class SettingsStore: ObservableObject {
         openFilesInTabs      = ud.bool(forKey: "openFilesInTabs")       // defaults to false
     }
 
+    // CSS font-family values
+    var bodyFontCSS: String {
+        bodyFont.isEmpty ? "-apple-system, BlinkMacSystemFont, sans-serif" : "\"\(bodyFont)\", sans-serif"
+    }
+    var codeFontCSS: String {
+        codeFont.isEmpty ? "\"SF Mono\", \"Fira Mono\", monospace" : "\"\(codeFont)\", monospace"
+    }
+
     // JSON for applySettings() bridge call
     func cssVariablesJSON() -> String {
-        let bodyCSS = bodyFont.isEmpty
-            ? "-apple-system, BlinkMacSystemFont, sans-serif"
-            : "\"\(bodyFont)\", sans-serif"
-        let codeCSS = codeFont.isEmpty
-            ? "\"SF Mono\", \"Fira Mono\", monospace"
-            : "\"\(codeFont)\", monospace"
-        return """
-        {"bodyFont":"\(bodyCSS)","codeFont":"\(codeCSS)",\
-        "baseFontSize":"\(defaultFontSize)px","defaultCodeMode":"\(defaultCodeMode.rawValue)"}
-        """
+        let values = [
+            "bodyFont": bodyFontCSS,
+            "codeFont": codeFontCSS,
+            "baseFontSize": "\(defaultFontSize)px",
+            "defaultCodeMode": defaultCodeMode.rawValue,
+        ]
+        // Cannot fail: strings only.
+        return String(decoding: try! JSONSerialization.data(withJSONObject: values), as: UTF8.self)
+    }
+
+    /// The "Allow unsafe HTML" setting for one document. It is meant for files
+    /// the user trusts, so not for those ropend received from another host.
+    func allowsUnsafeHTML(in documentDirectory: URL) -> Bool {
+        allowUnsafeHTML && !LocalImagePolicy.isInRopendSpool(documentDirectory)
     }
 }
 
-// Per-document zoom memory (UserDefaults, keyed by DocumentKey, LRU cap 256).
+/// What the user chose for individual documents.
 @MainActor
-final class ZoomMemory {
+enum Remembered {
+    static let zoom = DocumentMemory<Double>(key: "ZoomMemory", field: "zoom")
+    /// Present and false: dollar signs are not math in this document.
+    static let math = DocumentMemory<Bool>(key: "MathMemory", field: "math")
+    /// NSStringFromRect of the window's frame.
+    static let windowFrame = DocumentMemory<String>(key: "WindowFrameMemory", field: "frame")
+}
 
-    static let shared = ZoomMemory()
-    private init() { load() }
+/// Where a document's window goes.
+enum WindowFrame {
 
-    private let udKey = "ZoomMemory"
-    private let cap   = 256
-    private var store: [(path: String, zoom: Double)] = []
-
-    func zoom(for docKey: DocumentKey) -> Double? {
-        store.first { $0.path == docKey.canonicalPath }?.zoom
-    }
-
-    func setZoom(_ zoom: Double, for docKey: DocumentKey) {
-        store.removeAll { $0.path == docKey.canonicalPath }
-        store.insert((docKey.canonicalPath, zoom), at: 0)
-        if store.count > cap { store = Array(store.prefix(cap)) }
-        save()
-    }
-
-    private func load() {
-        guard let raw = UserDefaults.standard.array(forKey: udKey) as? [[String: Any]] else { return }
-        store = raw.compactMap { d in
-            guard let p = d["path"] as? String, let z = d["zoom"] as? Double else { return nil }
-            return (p, z)
+    /// Whether a window with this saved frame can be reached: the display it
+    /// was on may be gone. Enough of the title bar must be on a screen.
+    static func isUsable(_ frame: CGRect, on screens: [CGRect]) -> Bool {
+        guard frame.width >= 300, frame.height >= 200 else { return false }
+        let titleBar = CGRect(x: frame.minX, y: frame.maxY - 28, width: frame.width, height: 28)
+        return screens.contains { screen in
+            let seen = screen.intersection(titleBar)
+            return seen.width >= 100 && seen.height >= 14
         }
     }
 
-    private func save() {
-        let raw = store.map { ["path": $0.path, "zoom": $0.zoom] }
-        UserDefaults.standard.set(raw, forKey: udKey)
+    /// `frame`, moved down and to the right until no window is exactly there.
+    static func cascaded(_ frame: CGRect, avoiding taken: [CGRect]) -> CGRect {
+        var frame = frame
+        while taken.contains(frame) { frame = frame.offsetBy(dx: 22, dy: -22) }
+        return frame
+    }
+}
+
+/// One value per document (UserDefaults, keyed by DocumentKey, LRU cap 256).
+@MainActor
+final class DocumentMemory<Value> {
+
+    private let defaults: UserDefaults
+    private let key: String
+    private let field: String
+    private let cap = 256
+    private var store: [(path: String, value: Value)]
+
+    init(key: String, field: String, defaults: UserDefaults = .standard) {
+        self.key = key
+        self.field = field
+        self.defaults = defaults
+        let raw = defaults.array(forKey: key) as? [[String: Any]] ?? []
+        store = raw.compactMap { d in
+            guard let path = d["path"] as? String, let value = d[field] as? Value else { return nil }
+            return (path, value)
+        }
+    }
+
+    subscript(document: DocumentKey) -> Value? {
+        get { store.first { $0.path == document.canonicalPath }?.value }
+        set {
+            store.removeAll { $0.path == document.canonicalPath }
+            if let newValue { store.insert((document.canonicalPath, newValue), at: 0) }
+            store = Array(store.prefix(cap))
+            defaults.set(store.map { ["path": $0.path, field: $0.value] }, forKey: key)
+        }
     }
 }

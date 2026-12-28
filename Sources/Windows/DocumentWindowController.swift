@@ -10,8 +10,13 @@ final class DocumentWindowController: NSWindowController {
     private var webViewController: MarkdownWebViewController?
     private var settingsCancellable: AnyCancellable?
 
-    // Per-document zoom factor loaded from ZoomMemory on init
+    // Per-document zoom factor, remembered between openings
     private(set) var zoomFactor: Double = 1.0
+
+    /// Whether dollar signs can mean math in this document. Remembered too.
+    private(set) var typesetsMath = true
+    private var mathAccessory: NSTitlebarAccessoryViewController?
+    private var mathButton: NSButton?
 
     // Git history support (H1). Created on first use.
     private lazy var gitClient = GitClient()
@@ -28,7 +33,9 @@ final class DocumentWindowController: NSWindowController {
     private var historyLoadTask: Task<Void, Never>?
 
     /// Whether the document's file is inside a git repository (populated asynchronously on init).
-    private(set) var isInGitRepository = false
+    private(set) var isInGitRepository = false {
+        didSet { webViewController?.usesHistoryKeys = isInGitRepository }
+    }
 
     /// True for windows that were created specifically to show a historical git revision
     /// (via Shift-< etc. or "open in new window"). These windows have special "Return to current"
@@ -99,9 +106,11 @@ final class DocumentWindowController: NSWindowController {
         window.minSize = NSSize(width: 400, height: 300)
         super.init(window: window)
 
-        zoomFactor = ZoomMemory.shared.zoom(for: document.key) ?? 1.0
+        zoomFactor = Remembered.zoom[document.key] ?? 1.0
+        typesetsMath = Remembered.math[document.key] ?? true
 
-        let webVC = MarkdownWebViewController(document: document, zoomFactor: zoomFactor)
+        let webVC = MarkdownWebViewController(document: document, zoomFactor: zoomFactor, typesetsMath: typesetsMath)
+        webVC.onPageUpdated = { [weak self] in self?.updateMathButton() }
         self.webViewController = webVC
 
         // Set owning and handler BEFORE setting contentViewController, in case loadView
@@ -141,50 +150,14 @@ final class DocumentWindowController: NSWindowController {
             }
         }
 
-        // Restore saved window frame; fall back to centered 900x700
-        let autosaveKey = "WinFrame-\(document.key.hashValue)"
-        if let savedFrameString = UserDefaults.standard.string(forKey: autosaveKey),
-           !savedFrameString.isEmpty {
-            let savedFrame = NSRectFromString(savedFrameString)
-            if savedFrame.width >= 300 && savedFrame.height >= 200 {
-                window.setFrameOrigin(savedFrame.origin)
-                window.setContentSize(savedFrame.size)
-            } else {
-                window.setContentSize(NSSize(width: 900, height: 700))
-                window.center()
-            }
-        } else {
-            let winSize = NSSize(width: 900, height: 700)
-            window.setContentSize(winSize)
-            // NSScreen.main follows the cursor; screens.first is always the primary display.
-            let screen = NSScreen.screens.first ?? NSScreen.main
-            if let sf = screen?.visibleFrame {
-                let titleH: CGFloat = window.frame.height - window.contentRect(forFrameRect: window.frame).height
-                let totalH = winSize.height + titleH
-                let origin = NSPoint(
-                    x: sf.origin.x + (sf.width - winSize.width) / 2,
-                    y: sf.origin.y + (sf.height - totalH) / 2
-                )
-                window.setFrameOrigin(origin)
-            }
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didMoveNotification, object: window, queue: .main
-        ) { [weak window] _ in
-            // The notification queue is .main, but the closure is treated as Sendable
-            // under strict concurrency; hop explicitly to the main actor.
-            Task { @MainActor in
-                guard let w = window else { return }
-                UserDefaults.standard.set(NSStringFromRect(w.frame), forKey: autosaveKey)
-            }
-        }
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didResizeNotification, object: window, queue: .main
-        ) { [weak window] _ in
-            Task { @MainActor in
-                guard let w = window else { return }
-                UserDefaults.standard.set(NSStringFromRect(w.frame), forKey: autosaveKey)
+        restoreWindowFrame()
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            NotificationCenter.default.addObserver(
+                forName: name, object: window, queue: .main
+            ) { [weak self] _ in
+                // The notification queue is .main, but the closure is treated as Sendable
+                // under strict concurrency; hop explicitly to the main actor.
+                Task { @MainActor in self?.saveWindowFrame() }
             }
         }
 
@@ -196,6 +169,99 @@ final class DocumentWindowController: NSWindowController {
 
         // Revision selector button (pop-up menu) in title bar for direct access to any commit.
         setupTitlebarRevisionSelector()
+
+        setupTitlebarMathButton()
+    }
+
+    // MARK: - Window frame
+
+    /// Puts the window where it was when this document was last open; failing
+    /// that, 900x700 in the middle of the primary display.
+    private func restoreWindowFrame() {
+        guard let window else { return }
+        if let saved = Remembered.windowFrame[markdownDocument.key].map(NSRectFromString),
+           WindowFrame.isUsable(saved, on: NSScreen.screens.map(\.visibleFrame)) {
+            // A historical snapshot opens beside its live window, not over it.
+            let taken = NSApp.windows.filter { $0.isVisible }.map(\.frame)
+            window.setFrame(WindowFrame.cascaded(saved, avoiding: taken), display: false)
+            return
+        }
+        window.setContentSize(NSSize(width: 900, height: 700))
+        // NSScreen.main follows the cursor; screens.first is always the primary display.
+        if let area = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame {
+            window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
+                                          y: area.midY - window.frame.height / 2))
+        }
+    }
+
+    private func saveWindowFrame() {
+        guard let window, !isPureHistoricalSnapshot else { return }
+        Remembered.windowFrame[markdownDocument.key] = NSStringFromRect(window.frame)
+    }
+
+    // MARK: - Math
+
+    /// A button at the right of the title bar, there only for documents with
+    /// something that looks like a formula.
+    private func setupTitlebarMathButton() {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 34, height: 22))
+        let button = NSButton(
+            image: NSImage(systemSymbolName: "function", accessibilityDescription: "Typeset formulas")!,
+            target: self, action: #selector(toggleMath))
+        button.setButtonType(.pushOnPushOff)
+        button.bezelStyle = .regularSquare
+        button.isBordered = false
+        button.frame = NSRect(x: 4, y: 2, width: 24, height: 18)
+        container.addSubview(button)
+        mathButton = button
+
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = container
+        accessory.layoutAttribute = .trailing
+        window?.addTitlebarAccessoryViewController(accessory)
+        accessory.isHidden = true
+        mathAccessory = accessory
+        updateMathButton()
+    }
+
+    /// True if there is a formula, or could be: with math off nobody looks.
+    var canToggleMath: Bool {
+        !typesetsMath || webViewController?.pageHasMath == true
+    }
+
+    private func updateMathButton() {
+        mathAccessory?.isHidden = !canToggleMath
+        mathButton?.state = typesetsMath ? .on : .off
+        mathButton?.contentTintColor = typesetsMath ? .controlAccentColor : .secondaryLabelColor
+        mathButton?.toolTip = typesetsMath
+            ? "Formulas are typeset. Click to show dollar signs as they are in the file."
+            : "Dollar signs are shown as they are in the file. Click to typeset formulas."
+        MenuCommandState.shared.refresh()
+    }
+
+    @objc func toggleMath() {
+        typesetsMath.toggle()
+        Remembered.math[markdownDocument.key] = typesetsMath ? nil : false
+        webViewController?.typesetsMath = typesetsMath
+        updateMathButton()
+        rerender()
+    }
+
+    /// Renders what the window shows again: the document, a historical
+    /// revision of it, or a comparison.
+    private func rerender() {
+        if fileComparison != nil {
+            refreshFileComparison()
+        } else if let (left, right) = comparisonVersions {
+            webViewController?.captureComparisonScrolls { [weak self] leftY, rightY in
+                Task { @MainActor in
+                    await self?.loadComparisonContent(left: left, right: right, showBanner: false)
+                    self?.restoreComparisonScrollsAfterLoad(left: leftY, right: rightY)
+                }
+            }
+        } else {
+            webViewController?.rerender()
+        }
     }
 
     private func setupTitlebarInfoButton() {
@@ -242,7 +308,7 @@ final class DocumentWindowController: NSWindowController {
 
     func setZoom(_ factor: Double) {
         zoomFactor = factor
-        ZoomMemory.shared.setZoom(factor, for: markdownDocument.key)
+        Remembered.zoom[markdownDocument.key] = factor
         webViewController?.setZoom(factor)
     }
 
@@ -570,7 +636,8 @@ final class DocumentWindowController: NSWindowController {
     ) async -> (html: String, stats: String) {
         // Respect the user's sanitizer setting; the injected diff markup
         // (del/ins/span/div with class) survives the GitHub-style allowlist.
-        let allowUnsafe = SettingsStore.shared.allowUnsafeHTML
+        let allowUnsafe = SettingsStore.shared.allowsUnsafeHTML(in: markdownDocument.directoryURL)
+        let math = typesetsMath
 
         // The diff annotation and the two cmark renders are CPU-bound and don't
         // touch the UI, so do them off the main actor (the await below hops off).
@@ -579,7 +646,8 @@ final class DocumentWindowController: NSWindowController {
             rightText: rightText,
             leftFileType: leftFileType,
             rightFileType: rightFileType,
-            allowUnsafeHTML: allowUnsafe
+            allowUnsafeHTML: allowUnsafe,
+            math: math
         )
 
         // Cheap final assembly stays on the main actor (reads settings + zoom).
@@ -590,7 +658,8 @@ final class DocumentWindowController: NSWindowController {
             rightLabel: rightLabel,
             stats: stats,
             settings: SettingsStore.shared,
-            zoomFactor: self.zoomFactor
+            zoomFactor: self.zoomFactor,
+            math: math
         )
         return (html, stats)
     }
@@ -603,19 +672,21 @@ final class DocumentWindowController: NSWindowController {
         rightText: String,
         leftFileType: MarkdownDocument.FileType,
         rightFileType: MarkdownDocument.FileType,
-        allowUnsafeHTML: Bool
+        allowUnsafeHTML: Bool,
+        math: Bool
     ) async -> (leftBody: String, rightBody: String, stats: String) {
         let leftLines = leftText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let rightLines = rightText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let (lAnn, rAnn) = DiffAnnotator.annotatedLines(leftLines: leftLines, rightLines: rightLines)
 
-        let (leftDiffed, rightDiffed) = DiffAnnotator.diffedMarkdownSourcesWordByWord(leftText: leftText, rightText: rightText)
+        let (leftDiffed, rightDiffed) = DiffAnnotator.diffedMarkdownSourcesWordByWord(
+            leftText: leftText, rightText: rightText, math: math)
 
         let leftRender = Task.detached {
-            MarkdownRenderer.render(text: leftDiffed, fileType: leftFileType, allowUnsafeHTML: allowUnsafeHTML)
+            MarkdownRenderer.render(text: leftDiffed, fileType: leftFileType, allowUnsafeHTML: allowUnsafeHTML, math: math)
         }
         let rightRender = Task.detached {
-            MarkdownRenderer.render(text: rightDiffed, fileType: rightFileType, allowUnsafeHTML: allowUnsafeHTML)
+            MarkdownRenderer.render(text: rightDiffed, fileType: rightFileType, allowUnsafeHTML: allowUnsafeHTML, math: math)
         }
         let leftBody = await leftRender.value
         let rightBody = await rightRender.value
@@ -810,13 +881,17 @@ final class DocumentWindowController: NSWindowController {
                 let base = state.leftURL.deletingLastPathComponent()
                 self.webViewController?.loadComparisonHTML(html, baseURL: base)
 
-                // The freshly loaded comparison HTML runs its own init (scrollbars + markers)
-                // after DOMContentLoaded. Give it a moment then restore the user's scroll
-                // positions in both panes.
-                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(140)) { [weak self] in
-                    self?.webViewController?.restoreComparisonScrolls(left: leftY, right: rightY)
-                }
+                self.restoreComparisonScrollsAfterLoad(left: leftY, right: rightY)
             }
+        }
+    }
+
+    /// A freshly loaded comparison page runs its own init (scrollbars + markers)
+    /// after DOMContentLoaded. Give it a moment, then restore the user's scroll
+    /// positions in both panes.
+    private func restoreComparisonScrollsAfterLoad(left: Double, right: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(140)) { [weak self] in
+            self?.webViewController?.restoreComparisonScrolls(left: left, right: right)
         }
     }
 
@@ -1443,8 +1518,9 @@ final class DocumentWindowController: NSWindowController {
                 // objectWillChange fires before the new value is committed;
                 // dispatch async so we read the updated values.
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.webViewController?.applySettings(SettingsStore.shared)
+                    guard let self, let webVC = self.webViewController else { return }
+                    webVC.applySettings(SettingsStore.shared)
+                    if webVC.needsRerenderForSettings { self.rerender() }
                 }
             }
     }

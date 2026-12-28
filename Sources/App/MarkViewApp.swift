@@ -104,11 +104,28 @@ struct MarkViewApp: App {
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
+                MathCommand()
+
                 // Compare/version commands share one section. The git-only items are
                 // disabled when the focused document is not inside a git repository.
                 CompareCommands()
             }
         }
+    }
+}
+
+// MARK: - Math
+
+/// Same switch as the button in the title bar.
+private struct MathCommand: View {
+    @ObservedObject private var menuState = MenuCommandState.shared
+
+    var body: some View {
+        Toggle("Typeset Formulas", isOn: Binding(
+            get: { menuState.typesetsMath },
+            set: { _ in NSApp.sendAction(#selector(AppDelegate.toggleMath(_:)), to: nil, from: nil) }))
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .disabled(!menuState.canToggleMath)
     }
 }
 
@@ -153,6 +170,8 @@ final class MenuCommandState: ObservableObject {
 
     @Published private(set) var hasDocument = false
     @Published private(set) var focusedDocumentInGit = false
+    @Published private(set) var canToggleMath = false
+    @Published private(set) var typesetsMath = true
 
     private init() {
         let nc = NotificationCenter.default
@@ -173,6 +192,8 @@ final class MenuCommandState: ObservableObject {
         let controller = DocumentWindowRegistry.shared.focusedController()
         hasDocument = controller != nil
         focusedDocumentInGit = controller?.isInGitRepository ?? false
+        canToggleMath = controller?.canToggleMath ?? false
+        typesetsMath = controller?.typesetsMath ?? true
     }
 }
 

@@ -47,8 +47,14 @@ enum LocalImagePolicy {
     /// that directory's subtree.
     static func mustConfine(documentDirectory: URL, allowOutside: Bool,
                             spoolDirectory: URL = ropendSpoolDirectory) -> Bool {
-        if !allowOutside { return true }
-        return isInside(realPath(documentDirectory), root: realPath(spoolDirectory))
+        !allowOutside || isInRopendSpool(documentDirectory, spoolDirectory: spoolDirectory)
+    }
+
+    /// Whether a document in `documentDirectory` came from another host.
+    static func isInRopendSpool(_ documentDirectory: URL,
+                                spoolDirectory: URL = ropendSpoolDirectory) -> Bool {
+        let dir = realPath(documentDirectory), spool = realPath(spoolDirectory)
+        return dir == spool || isInside(dir, root: spool)
     }
 
     /// Resolves a request for absolute filesystem path `path` to the file to

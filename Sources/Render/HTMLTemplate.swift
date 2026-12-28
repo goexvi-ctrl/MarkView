@@ -10,7 +10,8 @@ enum HTMLTemplate {
         body: String,
         settings: SettingsStore,
         zoomFactor: Double,
-        nonce: String
+        nonce: String,
+        math: Bool = true
     ) -> String {
         // Load template from bundle (M3 wires the real path; stub inline for M1)
         let template = loadTemplate()
@@ -21,6 +22,7 @@ enum HTMLTemplate {
             .replacingOccurrences(of: "{{CSP}}", with: contentSecurityPolicy)
             .replacingOccurrences(of: "{{CSS_VARS}}", with: cssVars)
             .replacingOccurrences(of: "{{NONCE}}", with: nonce)
+            .replacingOccurrences(of: "{{MATH}}", with: math ? "on" : "off")
             .replacingOccurrences(of: "{{BODY}}", with: body)
     }
 
@@ -56,15 +58,11 @@ enum HTMLTemplate {
 
     @MainActor
     private static func buildCSSVars(settings: SettingsStore, zoomFactor: Double) -> String {
-        let bodyFont = settings.bodyFont.isEmpty ? "-apple-system, BlinkMacSystemFont, sans-serif"
-                                                 : "\"\(settings.bodyFont)\", sans-serif"
-        let codeFont = settings.codeFont.isEmpty ? "\"SF Mono\", \"Fira Mono\", monospace"
-                                                 : "\"\(settings.codeFont)\", monospace"
         let baseSize = settings.defaultFontSize
         return """
         :root {
-          --body-font: \(bodyFont);
-          --code-font: \(codeFont);
+          --body-font: \(settings.bodyFontCSS);
+          --code-font: \(settings.codeFontCSS);
           --base-font-size: \(baseSize)px;
           --zoom: \(String(format: "%.2f", zoomFactor));
           --default-code-mode: \(settings.defaultCodeMode.rawValue);
@@ -108,7 +106,8 @@ enum HTMLTemplate {
         rightLabel: String,
         stats: String,
         settings: SettingsStore,
-        zoomFactor: Double
+        zoomFactor: Double,
+        math: Bool
     ) -> String {
         let cssVars = buildCSSVars(settings: settings, zoomFactor: zoomFactor)
         let leftEsc = MarkdownRenderer.htmlEscape(leftLabel)
@@ -120,7 +119,7 @@ enum HTMLTemplate {
 
         return """
         <!DOCTYPE html>
-        <html lang="en">
+        <html lang="en" data-math="\(math ? "on" : "off")">
         <head>
         <meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="\(csp)">
@@ -310,6 +309,7 @@ enum HTMLTemplate {
         <!-- Cmd-F find. find.js defines window.markviewFind/Step/ClearFind and, with
              no #content in this page, searches document.body (both diff panes). -->
         <script src="asset://find.js"></script>
+        <script src="asset://math.js"></script>
         <script nonce="\(scriptNonce)">
         const BRIDGE_NONCE = 'compare-only';
 
@@ -423,7 +423,7 @@ enum HTMLTemplate {
                 try {
                   // Initialize (safe to call multiple times in modern mermaid).
                   if (typeof mermaid.initialize === 'function') {
-                    mermaid.initialize({ startOnLoad: false, securityLevel: 'loose' });
+                    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
                   }
                   // Find candidates in both panes (the bodies contain the cmark output).
                   const panes = [document.getElementById('left-pane'), document.getElementById('right-pane')];
@@ -471,37 +471,9 @@ enum HTMLTemplate {
                 } catch (e) {}
               }
 
-              // 3. KaTeX math (the main thing reported as broken in diff mode).
-              //    Must run after the bodies are in the DOM and after mermaid (so ignoredClasses works).
-              //    We use a more permissive config here (trust + macros) so that annotation
-              //    commands commonly used to highlight changes inside formulas work:
-              //      $E = {\\color{red}M}c^2$
-              //      $E = {\\color{red}\\cancel{M}}c^2$
-              //    The atomization in the Swift diff code ensures that even when only part
-              //    of a formula differs, the LaTeX source fed to KaTeX stays clean.
-              if (typeof renderMathInElement === 'function') {
-                try {
-                  renderMathInElement(document.body, {
-                    delimiters: [
-                      { left: '$$',  right: '$$',  display: true  },
-                      { left: '\\[', right: '\\]', display: true  },
-                      { left: '$',   right: '$',   display: false },
-                      { left: '\\(', right: '\\)', display: false },
-                    ],
-                    ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'],
-                    ignoredClasses: ['mermaid'],
-                    throwOnError: false,
-                    trust: true,
-                    macros: {
-                      // Approximate cancel package using enclose (supported in KaTeX with trust)
-                      "\\cancel": "\\enclose{horizontalstrike}{#1}",
-                      "\\bcancel": "\\enclose{updiagonalstrike}{#1}",
-                      "\\xcancel": "\\enclose{updiagonalstrike horizontalstrike}{#1}",
-                      "\\cancelto": "\\enclose{horizontalstrike}{#1 \\rightarrow}" // simplified
-                    }
-                  });
-                } catch (e) {}
-              }
+              // 3. Math. Must run after mermaid, so that ignoredClasses works.
+              //    DiffAnnotator's \\color{...} needs no special KaTeX options.
+              try { runKaTeX(); } catch (e) {}
             })();
 
             // Place markers after everything (including mermaid/katex/highlight) has rendered.

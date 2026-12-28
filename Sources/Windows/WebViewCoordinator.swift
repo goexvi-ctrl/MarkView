@@ -60,6 +60,7 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         // so highlights survive historical/comparison navigation while the bar is open.
         viewController?.updateFindBarScrollPadding()
         viewController?.reapplyFindIfActive()
+        viewController?.pageDidUpdate()
     }
 
     // MARK: - WKScriptMessageHandler (JS -> Swift bridge)

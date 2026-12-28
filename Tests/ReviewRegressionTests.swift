@@ -349,7 +349,7 @@ struct RegionScanTests {
         let block = "$$\n\\begin{matrix}\na & b \\\\\n- c & d\n=\n\\end{matrix}\n$$"
         #expect(MarkdownRenderer.renderMarkdown("Text:\n\(block)\nmore").contains(
             "<div class=\"math-display\">" + block.replacingOccurrences(of: "&", with: "&amp;") + "</div>"))
-        #expect(MarkdownRenderer.renderMarkdown("so $a \\\\ b$ é").contains("$a \\\\ b$ é"))
+        #expect(MarkdownRenderer.renderMarkdown("so $a \\\\ b$ é").contains("$a \\\\ b$</span> é"))
     }
 
     @Test("Scanning takes linear time", arguments: ["$a ", "$$ `a` ", "\\( ", "` `` ``` ", "- `\n", "> "])

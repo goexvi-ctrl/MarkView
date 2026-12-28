@@ -11,28 +11,34 @@ enum MarkdownRenderer {
 
     /// Render arbitrary source text using the same pipeline as a live document
     /// of the given type. Used for git historical snapshots (no live file required).
-    static func render(text: String, fileType: MarkdownDocument.FileType, allowUnsafeHTML: Bool = false) -> String {
+    /// With `math` false dollar signs mean nothing.
+    static func render(text: String, fileType: MarkdownDocument.FileType,
+                       allowUnsafeHTML: Bool = false, math: Bool = true) -> String {
         switch fileType {
         case .plainText:
             return renderPlainText(text)
         case .markdown:
-            return renderMarkdown(text, allowUnsafeHTML: allowUnsafeHTML)
+            return renderMarkdown(text, allowUnsafeHTML: allowUnsafeHTML, math: math)
         }
     }
 
     // MARK: - Markdown (cmark-gfm, D-5.1)
 
-    static func renderMarkdown(_ text: String, allowUnsafeHTML: Bool = false) -> String {
-        // 1. Protect $$...$$ from cmark's Markdown processing.
+    static func renderMarkdown(_ text: String, allowUnsafeHTML: Bool = false, math: Bool = true) -> String {
+        // 1. Take the formulas out of cmark's way.
         //    (Mermaid fenced blocks pass through as normal code blocks for
         //    client-side rendering with the real mermaid.js library.)
-        let protected = protectMathBackslashes(text)
+        var formulas = InlineFormulas()
+        let source = math ? extractMath(text, into: &formulas) : text
 
         // 2. Parse and render.
-        guard var html = cmarkHTML(protected) else { return "" }
+        guard var html = cmarkHTML(source) else { return "" }
 
-        // 3. Sanitise.
+        // 3. Sanitise. Formulas inside a tag (a link's title, say) go back
+        //    first, so that the sanitizer sees the attribute as it will be.
+        html = formulas.restore(in: html, onlyInTags: true)
         if !allowUnsafeHTML { html = HTMLSanitizer.sanitize(html) }
+        html = formulas.restore(in: html)
 
         // Robustness: if cmark produced nothing (e.g. unexpected parse issue with
         // certain fenced blocks or edge cases), fall back to showing the raw text.
@@ -96,27 +102,21 @@ enum MarkdownRenderer {
         "<pre class=\"plain-text\">\(htmlEscape(text))</pre>"
     }
 
-    // MARK: - Math pre-processing
+    // MARK: - Math
 
-    // Protects math content from cmark-gfm's Markdown processing.
+    // MarkdownScanner decides what is a formula. The page typesets the elements
+    // marked here and looks for no dollar signs itself (runKaTeX in math.js), so
+    // that "\$" and prices stay text.
     //
-    // Two problems cmark-gfm causes inside math blocks:
-    //   1. `\\` (LaTeX row-break) is treated as a backslash escape → emits `\`
-    //   2. A line containing only `=` or `-` is a Setext heading underline,
-    //      consuming the preceding lines as heading content (the matrix bug).
+    // $$...$$ becomes a CommonMark type-6 HTML block (<div>), which cmark passes
+    // through verbatim. As Markdown, "\\" (a LaTeX row break) would lose a
+    // backslash, and a line with only "=" or "-" would make the lines before it
+    // a heading. & < > are encoded; the browser decodes them again.
     //
-    // Solution for $$...$$:
-    //   Wrap in a CommonMark type-6 HTML block (<div>). cmark-gfm passes HTML
-    //   blocks through verbatim — no Markdown processing, no `\\` mangling, no
-    //   Setext heading detection. HTML-encode & < > so the HTML is well-formed;
-    //   the browser decodes them back before KaTeX reads the text node.
-    //
-    // Solution for $...$:
-    //   Double backslashes (cmark halves them back). Inline math rarely uses
-    //   `\\` but this handles it correctly when it appears.
+    // $...$ becomes a word cmark has no use for, and a <span> afterwards.
     //
     // Fenced code blocks and inline code spans are skipped entirely.
-    private static func protectMathBackslashes(_ source: String) -> String {
+    private static func extractMath(_ source: String, into formulas: inout InlineFormulas) -> String {
         var scanner = MarkdownScanner(source)
         let bytes = scanner.bytes
         var out: [UInt8] = []
@@ -145,7 +145,6 @@ enum MarkdownRenderer {
 
             case UInt8(ascii: "$"):
                 if let end = scanner.displayMathEnd(at: i) {
-                    // HTML-encode only & < > — backslashes are preserved as-is
                     let encoded = String(decoding: bytes[i..<end], as: UTF8.self)
                         .replacingOccurrences(of: "&", with: "&amp;")
                         .replacingOccurrences(of: "<", with: "&lt;")
@@ -154,10 +153,7 @@ enum MarkdownRenderer {
                     out += Array("\n<div class=\"math-display\">\(encoded)</div>\n\n".utf8)
                     i = end
                 } else if let end = scanner.inlineMathEnd(at: i) {
-                    for byte in bytes[i..<end] {
-                        out.append(byte)
-                        if byte == UInt8(ascii: "\\") { out.append(byte) }
-                    }
+                    out += formulas.placeholder(for: scanner.inlineMathText(from: i, to: end)).utf8
                     i = end
                 } else {
                     copy(to: i + 1)
@@ -168,6 +164,75 @@ enum MarkdownRenderer {
             }
         }
         return String(decoding: out, as: UTF8.self)
+    }
+
+    /// The $...$ formulas of one render, while words stand in for them.
+    private struct InlineFormulas {
+        /// Starts every placeholder. Random, so a document cannot contain it.
+        private let prefix = Array("mvmath\(UUID().uuidString.lowercased().filter { $0 != "-" })x".utf8)
+        private static let end = UInt8(ascii: "z")
+        /// Formulas as HTML text, delimiters included.
+        private var html: [[UInt8]] = []
+        private var numbers: [String: Int] = [:]
+
+        /// Letters and digits only, so cmark leaves it alone in text and URLs.
+        /// Equal formulas share one: link labels that contain them must match.
+        mutating func placeholder(for formula: String) -> String {
+            let number = numbers[formula] ?? html.count
+            if number == html.count {
+                numbers[formula] = number
+                html.append(Array(Self.encode(formula).utf8))
+            }
+            return String(decoding: prefix, as: UTF8.self) + "\(number)" + "z"
+        }
+
+        /// For text and quoted attributes alike. References such as "&lt;" stay
+        /// references, as elsewhere in Markdown.
+        private static func encode(_ formula: String) -> String {
+            formula
+                .replacing(/&(?!#[0-9]+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)/, with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+                .replacingOccurrences(of: "\"", with: "&quot;")
+                .replacingOccurrences(of: "'", with: "&#39;")
+        }
+
+        /// Replaces the placeholders in `page`: in text with a marked element,
+        /// inside a tag with the formula alone.
+        func restore(in page: String, onlyInTags: Bool = false) -> String {
+            if html.isEmpty { return page }
+            let bytes = Array(page.utf8)
+            var out: [UInt8] = []
+            out.reserveCapacity(bytes.count + bytes.count / 4)
+            var inTag = false
+            var i = 0
+            while i < bytes.count {
+                if bytes[i] == prefix[0], !(onlyInTags && !inTag),
+                   let (number, next) = placeholder(in: bytes, at: i) {
+                    if !inTag { out += Array("<span class=\"math-inline\">".utf8) }
+                    out += html[number]
+                    if !inTag { out += Array("</span>".utf8) }
+                    i = next
+                    continue
+                }
+                if bytes[i] == UInt8(ascii: "<") { inTag = true }
+                if bytes[i] == UInt8(ascii: ">") { inTag = false }
+                out.append(bytes[i])
+                i += 1
+            }
+            return String(decoding: out, as: UTF8.self)
+        }
+
+        private func placeholder(in bytes: [UInt8], at i: Int) -> (number: Int, next: Int)? {
+            guard bytes[i...].starts(with: prefix) else { return nil }
+            var j = i + prefix.count, number = 0
+            while j < bytes.count, (0x30...0x39).contains(bytes[j]), number < html.count {
+                number = number * 10 + Int(bytes[j] - 0x30)
+                j += 1
+            }
+            guard j < bytes.count, bytes[j] == Self.end, number < html.count else { return nil }
+            return (number, j + 1)
+        }
     }
 
     // MARK: - Helpers

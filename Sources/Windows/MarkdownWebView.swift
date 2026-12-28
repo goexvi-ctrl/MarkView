@@ -17,6 +17,15 @@ final class MarkdownWebViewController: NSViewController {
     // Exposed so WebViewCoordinator and DocumentWindowController can read it
     var document: MarkdownDocument
     private(set) var currentZoom: Double
+    /// Whether formulas are typeset. Takes effect with the next render.
+    var typesetsMath: Bool
+    /// Whether the page has a formula in it, as of its last load or update.
+    private(set) var pageHasMath = false
+    var onPageUpdated: (() -> Void)?
+    /// Whether the < > , . and arrow keys step through the git history.
+    var usesHistoryKeys = false { didSet { sendHistoryKeys() } }
+    /// "Allow unsafe HTML" as it was for the last render.
+    private var renderedUnsafeHTML = false
     // The coordinator validates incoming bridge messages against the page's nonce.
     private var page = PageLoad()
     var nonce: String { page.nonce }
@@ -44,9 +53,10 @@ final class MarkdownWebViewController: NSViewController {
     /// (including the dedicated historical snapshot windows opened via Shift-< etc.).
     weak var owningDocumentWindowController: DocumentWindowController?
 
-    init(document: MarkdownDocument, zoomFactor: Double) {
+    init(document: MarkdownDocument, zoomFactor: Double, typesetsMath: Bool = true) {
         self.document = document
         self.currentZoom = zoomFactor
+        self.typesetsMath = typesetsMath
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -235,93 +245,88 @@ final class MarkdownWebViewController: NSViewController {
         // Nothing special to unwind yet (no override state); the caller reloads content.
     }
 
+    /// Renders the document again after a change in how, keeping the place.
+    func rerender() {
+        renderAndLoad(restoreScrollY: lastScrollY)
+    }
+
     // Render HTML (potentially off-thread for large files), then load into webView.
     private func renderAndLoad(restoreScrollY: Double?) {
         let doc      = document
-        let zoom     = currentZoom
-        let settings = SettingsStore.shared
+        let math     = typesetsMath
+        let baseDir  = doc.fileURL.deletingLastPathComponent()
+        let unsafe   = SettingsStore.shared.allowsUnsafeHTML(in: baseDir)
         let isUpdate = hasInitialContentLoaded
         page.begin(updatingInPlace: isUpdate)
-        let nonce      = page.nonce
         let generation = page.generation
-        imageHandler.documentDirectory = doc.fileURL.deletingLastPathComponent()
+        renderedUnsafeHTML = unsafe
+        imageHandler.documentDirectory = baseDir
 
         // Effective source for this render (may be a git historical snapshot).
         let sourceText = historicalOverride?.text ?? doc.text
 
-        if doc.text.count > Self.asyncRenderThreshold {
+        @Sendable func render() -> String {
+            let rendered = MarkdownRenderer.render(
+                text: sourceText, fileType: doc.fileType, allowUnsafeHTML: unsafe, math: math)
+            return Self.rewriteLocalImageSources(in: rendered, baseDir: baseDir)
+        }
+
+        if sourceText.count > Self.asyncRenderThreshold {
             // Off-main render for large files (cmark-gfm work).
-            let baseDir = doc.fileURL.deletingLastPathComponent()
             Task.detached(priority: .userInitiated) {
-                let rendered = MarkdownRenderer.render(text: sourceText, fileType: doc.fileType)
-                let body = Self.rewriteLocalImageSources(in: rendered, baseDir: baseDir)
+                let body = render()
                 await MainActor.run { [weak self] in
                     guard let self, self.page.generation == generation else { return }
-                    if DebugFlags.dumpHTML {
-                        self.debugDumpHTML(
-                            fullHTML: isUpdate ? nil : HTMLTemplate.build(body: body, settings: settings, zoomFactor: zoom, nonce: nonce),
-                            bodyFragment: body,
-                            sourceURL: doc.fileURL
-                        )
-                    }
-
-                    if isUpdate {
-                        // Stable update path: only replace the article inner content.
-                        let escaped = body.jsEscaped()
-                        let js = "replaceDocumentContent(\"\(escaped)\")"
-                        self.webView.evaluateJavaScript(js) { _, _ in
-                            if let y = restoreScrollY { self.restoreScroll(y) }
-                            self.reapplyFindIfActive()
-                        }
-                    } else {
-                        let html = HTMLTemplate.build(
-                            body: body, settings: settings,
-                            zoomFactor: zoom, nonce: nonce
-                        )
-                        if let y = restoreScrollY { self.coordinator.pendingScrollRestore = y }
-                        // Use the *directory* containing the .md as baseURL (not the .md file itself).
-                        // Using the file URL as base can cause the WebContent process to try to
-                        // "open" the .md file as a subresource (leading to the "Cannot open file"
-                        // errors you are seeing in the inspector). The directory still resolves
-                        // relative images/links correctly.
-                        let baseURL = doc.fileURL.deletingLastPathComponent()
-                        self.webView.loadHTMLString(html, baseURL: baseURL)
-                        self.hasInitialContentLoaded = true
-                        self.showEncodingBannerIfNeeded(for: doc)
-                    }
+                    self.show(body: body, math: math, updatingInPlace: isUpdate, restoreScrollY: restoreScrollY)
                 }
             }
         } else {
-            let baseDir = doc.fileURL.deletingLastPathComponent()
-            let rendered = MarkdownRenderer.render(text: sourceText, fileType: doc.fileType)
-            let body = Self.rewriteLocalImageSources(in: rendered, baseDir: baseDir)
-            if DebugFlags.dumpHTML {
-                self.debugDumpHTML(
-                    fullHTML: isUpdate ? nil : HTMLTemplate.build(body: body, settings: settings, zoomFactor: zoom, nonce: nonce),
-                    bodyFragment: body,
-                    sourceURL: doc.fileURL
-                )
-            }
+            show(body: render(), math: math, updatingInPlace: isUpdate, restoreScrollY: restoreScrollY)
+        }
+    }
 
-            if isUpdate {
-                let escaped = body.jsEscaped()
-                let js = "replaceDocumentContent(\"\(escaped)\")"
-                webView.evaluateJavaScript(js) { _, _ in
-                    if let y = restoreScrollY { self.restoreScroll(y) }
-                    self.reapplyFindIfActive()
-                }
-            } else {
-                let html = HTMLTemplate.build(
-                    body: body, settings: settings,
-                    zoomFactor: zoom, nonce: nonce
-                )
-                if let y = restoreScrollY { self.coordinator.pendingScrollRestore = y }
-                let baseURL = doc.fileURL.deletingLastPathComponent()
-                webView.loadHTMLString(html, baseURL: baseURL)
-                hasInitialContentLoaded = true
-                showEncodingBannerIfNeeded(for: doc)
+    private func show(body: String, math: Bool, updatingInPlace: Bool, restoreScrollY: Double?) {
+        // Use the *directory* containing the .md as baseURL (not the .md file itself).
+        // Using the file URL as base can cause the WebContent process to try to
+        // "open" the .md file as a subresource (leading to the "Cannot open file"
+        // errors in the inspector). The directory still resolves relative
+        // images/links correctly.
+        let baseURL = document.fileURL.deletingLastPathComponent()
+        let html = updatingInPlace ? nil : HTMLTemplate.build(
+            body: body, settings: SettingsStore.shared, zoomFactor: currentZoom, nonce: nonce, math: math)
+        if DebugFlags.dumpHTML {
+            debugDumpHTML(fullHTML: html, bodyFragment: body, sourceURL: document.fileURL)
+        }
+
+        if let html {
+            if let y = restoreScrollY { coordinator.pendingScrollRestore = y }
+            webView.loadHTMLString(html, baseURL: baseURL)
+            hasInitialContentLoaded = true
+            showEncodingBannerIfNeeded(for: document)
+        } else {
+            // Stable update path: only replace the article inner content.
+            webView.evaluateJavaScript("replaceDocumentContent(\"\(body.jsEscaped())\", \(math))") { _, _ in
+                if let y = restoreScrollY { self.restoreScroll(y) }
+                self.reapplyFindIfActive()
+                self.pageDidUpdate()
             }
         }
+    }
+
+    /// Called when a page, or new content for it, is in place.
+    func pageDidUpdate() {
+        sendHistoryKeys()
+        webView.evaluateJavaScript("typeof hasMath === 'function' && hasMath()") { [weak self] result, _ in
+            self?.pageHasMath = result as? Bool ?? false
+            self?.onPageUpdated?()
+        }
+    }
+
+    private func sendHistoryKeys() {
+        guard isViewLoaded else { return }
+        // The comparison page has no such function: there are no steps there.
+        webView.evaluateJavaScript(
+            "typeof setHistoryKeys === 'function' && setHistoryKeys(\(usesHistoryKeys))", completionHandler: nil)
     }
 
     private func showEncodingBannerIfNeeded(for doc: MarkdownDocument) {
@@ -404,6 +409,11 @@ final class MarkdownWebViewController: NSViewController {
     func applySettings(_ settings: SettingsStore) {
         let json = settings.cssVariablesJSON()
         webView.evaluateJavaScript("applySettings(\(json))", completionHandler: nil)
+    }
+
+    /// Whether the settings now call for a different page, not just another style.
+    var needsRerenderForSettings: Bool {
+        renderedUnsafeHTML != SettingsStore.shared.allowsUnsafeHTML(in: document.fileURL.deletingLastPathComponent())
     }
 
     func setAppearance(_ isDark: Bool) {

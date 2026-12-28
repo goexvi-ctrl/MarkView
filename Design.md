@@ -154,8 +154,9 @@ MarkView/
 GitHub auto-assigns each heading an `id` slug. We reproduce its algorithm so
 `[link](#some-heading)` works:
 1. lowercase the heading text,
-2. remove characters that are not letters, numbers, spaces, or hyphens,
-3. replace spaces with hyphens,
+2. remove characters that are not letters, numbers, underscores, spaces, or
+   hyphens,
+3. replace each space with a hyphen (`A & B` becomes `a--b`),
 4. de-duplicate by appending `-1`, `-2`, ... on collision.
 
 Implemented in `app.js` on load (simplest, matches GitHub), with the same
@@ -167,11 +168,20 @@ or name with the prefix `user-content-`, as on GitHub, so that they cannot clash
 with the page's own ids. `scrollToAnchor` looks for the prefixed form first.
 
 ### 5.3 Math (KaTeX)
-- Bundle KaTeX + its auto-render extension.
-- After each (re)load, run auto-render with delimiters:
-  `$$...$$` and `\[...\]` (display), `$...$` and `\(...\)` (inline).
-- Auto-render is configured to **ignore** `code`, `pre`, and `.mermaid`
-  elements so code samples containing `$` are untouched.
+- Nothing in Markdown says whether `$` is math, money or a shell variable.
+  `MarkdownScanner` decides, by Pandoc's rules: no space after the opening `$`;
+  no space before the closing `$` and no digit after it (nor a letter: our own
+  rule). The first `$` after the opening one closes the formula or there is
+  none. Code is skipped, and `\$` is always a dollar sign.
+- `MarkdownRenderer` takes the formulas out before cmark, so that `_` and `*` in
+  them are not emphasis, and puts them back after the sanitizer as
+  `<span class="math-inline">`; `$$...$$` becomes `<div class="math-display">`.
+- `math.js`, shared with the comparison page, typesets those elements. It looks
+  for no dollar signs itself. `\(...\)` and `\[...\]` go through KaTeX's
+  auto-render extension; in Markdown their backslashes must be doubled.
+- A button in the title bar (iPad: toolbar) turns math off for a document. It is
+  there only if the page has a formula, or math is off. Remembered by
+  `DocumentKey`, like zoom. With math off the renderer ignores dollar signs.
 
 ### 5.4 Mermaid
 - Fenced ```` ```mermaid ```` blocks arrive as
@@ -179,6 +189,9 @@ with the page's own ids. `scrollToAnchor` looks for the prefixed form first.
 - In `app.js`, **before** syntax highlighting: find those nodes, extract text,
   replace with a `<div class="mermaid">` and call `mermaid.render`. The
   light/dark theme is chosen from the OS appearance.
+- `mermaid.render` first removes any element with the id it is given, so that
+  must not be the id of the container. `securityLevel` is `strict`: documents
+  are untrusted, and `loose` allows links to local files.
 - Mermaid blocks are excluded from the copy/scroll code-block toolbar (they are
   diagrams, not code) - though a "copy source" affordance is still offered.
 
@@ -326,7 +339,7 @@ documented in the in-app Help so the behavior is predictable.
   correct.
 - Zoom is **per window** at runtime; the default size lives in Settings.
 - Per-document zoom is **persisted across launches**: on change, the current
-  factor is written to a `ZoomMemory` store (UserDefaults, keyed by
+  factor is written to `Remembered.zoom` (UserDefaults, keyed by
   `DocumentKey`); on open, the saved factor is restored, falling back to the
   Settings default size when none is stored. The store is pruned LRU (cap ~256
   entries) so it cannot grow without bound.
@@ -339,11 +352,12 @@ documented in the in-app Help so the behavior is predictable.
 - Opens the file and arms a `DispatchSource.makeFileSystemObjectSource` for
   `.write`, `.rename`, `.delete`, `.extend`, `.attrib` on the file descriptor.
 - Many editors (and atomic saves) **replace** the file, which fires
-  `rename`/`delete` and invalidates the fd. On those events the watcher also
-  watches the **parent directory** and re-establishes the file watch once the
-  path reappears. This is the standard "atomic save" handling and is required
-  for files written by Claude/editors.
-- Events are **debounced** (~150 ms) to coalesce burst writes.
+  `rename`/`delete`. On every event the watcher checks that the path still
+  leads to the file it has open. If not, it opens the new file, or watches the
+  **parent directory** until there is one. This is the standard "atomic save"
+  handling and is required for files written by Claude/editors.
+- Events are **debounced** (~150 ms) to coalesce burst writes, but a file that
+  is written all the time is still shown about once a second.
 
 On a confirmed change:
 1. Ask JS for current `scrollPosition`.

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import UniformTypeIdentifiers
 
 extension Notification.Name {
@@ -9,6 +10,8 @@ extension Notification.Name {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+
+    private var themeObserver: AnyCancellable?
 
     // Set to true the moment any file is opened (CLI, Finder, session restore, link).
     // Prevents the startup open panel from appearing.
@@ -22,6 +25,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isRestoringSession = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The theme setting. Pages follow the appearance of the app.
+        themeObserver = SettingsStore.shared.$appTheme.sink { theme in
+            NSApp.appearance = switch theme {
+            case .system: nil
+            case .light:  NSAppearance(named: .aqua)
+            case .dark:   NSAppearance(named: .darkAqua)
+            }
+        }
+
+        // Older versions saved window frames under keys that no later launch
+        // could find again.
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("WinFrame-") {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+
         // Re-save the session whenever windows open/close or toggle diff mode, so the
         // on-disk state survives a crash (not just a clean quit).
         NotificationCenter.default.addObserver(
@@ -191,6 +209,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let controller = DocumentWindowRegistry.shared.focusedController() {
             controller.reloadCurrentDocument()
         }
+    }
+
+    @objc func toggleMath(_ sender: Any?) {
+        DocumentWindowRegistry.shared.focusedController()?.toggleMath()
     }
 
     // MARK: - Find in page (Cmd-F / Cmd-G / Cmd-Shift-G)

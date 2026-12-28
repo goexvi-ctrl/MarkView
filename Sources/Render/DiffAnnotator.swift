@@ -27,10 +27,11 @@ enum DiffAnnotator {
     // MARK: - Public entry points
 
     /// Word-level diff: returns both sources rewritten with diff wrappers,
-    /// ready to be passed to MarkdownRenderer.
-    static func diffedMarkdownSourcesWordByWord(leftText: String, rightText: String) -> (left: String, right: String) {
-        let leftAtom = atomize(leftText)
-        let rightAtom = atomize(rightText)
+    /// ready to be passed to MarkdownRenderer, with the same `math`.
+    static func diffedMarkdownSourcesWordByWord(leftText: String, rightText: String,
+                                                math: Bool = true) -> (left: String, right: String) {
+        let leftAtom = atomize(leftText, math: math)
+        let rightAtom = atomize(rightText, math: math)
 
         let leftWords = extractWords(leftAtom.skeleton)
         let rightWords = extractWords(rightAtom.skeleton)
@@ -224,7 +225,7 @@ enum DiffAnnotator {
     /// position-based token would be identical for a changed formula on both
     /// sides and the LCS would treat the change as common (no highlight).
     /// Content-derived tokens match exactly when the regions are identical.
-    static func atomize(_ text: String) -> Atomization {
+    static func atomize(_ text: String, math: Bool = true) -> Atomization {
         var scanner = MarkdownScanner(text)
         let bytes = scanner.bytes
         var skeleton: [UInt8] = []
@@ -239,9 +240,9 @@ enum DiffAnnotator {
                 if let end = scanner.fencedBlockEnd(at: i) { return (end, .blockCode) }
                 guard bytes[i] == UInt8(ascii: "`") else { return nil }
                 return scanner.codeSpanEnd(at: i).map { ($0, .inlineCode) }
-            case UInt8(ascii: "$"):
+            case UInt8(ascii: "$") where math:
                 return (scanner.displayMathEnd(at: i) ?? scanner.inlineMathEnd(at: i)).map { ($0, .math) }
-            case UInt8(ascii: "\\"):
+            case UInt8(ascii: "\\") where math:
                 return (scanner.delimitedEnd(at: i, open: "\\[", close: "\\]")
                     ?? scanner.delimitedEnd(at: i, open: "\\(", close: "\\)")).map { ($0, .math) }
             default:

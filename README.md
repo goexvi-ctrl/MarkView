@@ -69,7 +69,13 @@ autolinks, footnotes, and emoji. On top of that:
 
 - **Code blocks** are syntax-highlighted, and each one has a button to copy its
   contents and a toggle between wrapping to the window and scrolling sideways.
-- **Math** written in LaTeX renders inline and as display blocks.
+- **Math** written in LaTeX renders inline (`$x + 1$`) and as display blocks
+  (`$$`). Prices and shell variables such as `$5` and `$HOME` are left alone.
+  Nothing in Markdown says for certain which is which, so when a document has
+  something that looks like a formula, an **ƒ(x)** button at the right of the
+  title bar (**View ▸ Typeset Formulas**, `⇧⌘M`) switches math off and on for
+  that document, and MarkView remembers it. To write a single dollar sign that
+  might be mistaken for math, use `\$`.
 - **Mermaid** fenced blocks turn into diagrams.
 
 The whole thing follows your system appearance, so it's light in the day and
@@ -92,8 +98,8 @@ Both are live, and your choice sticks with the window.
 
 ## Settings
 
-**MarkView ▸ Settings** (`⌘,`) lets you pick the body font, the code font, and
-the default text size new documents open at.
+**MarkView ▸ Settings** (`⌘,`) lets you pick the body font, the code font, the
+default text size, the theme, and more. Open windows follow at once.
 
 Not sure what syntax MarkView understands? **Help ▸ Markdown Cheat Sheet**
 (`⌘/`) opens a reference document — itself rendered in MarkView.
@@ -108,6 +114,7 @@ Not sure what syntax MarkView understands? **Help ▸ Markdown Cheat Sheet**
 | Find next / previous | `⌘G` / `⇧⌘G` |
 | Font size up / down / reset | `⌘=` / `⌘-` / `⌘0` |
 | Zoom in / out / reset | `⇧⌘=` / `⇧⌘-` / `⇧⌘0` |
+| Typeset formulas on / off | `⇧⌘M` |
 | Compare with file | `⇧⌘D` |
 | Markdown cheat sheet | `⌘/` |
 | Settings | `⌘,` |
@@ -130,6 +137,8 @@ single-window tabbed viewer.
   the tab closes. A file's page on GitHub gives the file itself. Markdown is
   rendered; other text, such as HTML, shows as it is. The download does not
   use Safari's logins, and relative images are not fetched.
+- The **ƒ(x)** button, there when a document has formulas, shows them as
+  typed instead (remembered per document).
 - Pinch to zoom, or use the toolbar to change the font size (remembered
   per document), search the page (or press `⌘F` on a keyboard), and adjust
   settings. Web links open in

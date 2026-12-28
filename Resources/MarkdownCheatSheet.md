@@ -229,6 +229,11 @@ Another claim.[^note]
 | `$\sum_{i=1}^{n} i = \frac{n(n+1)}{2}$` | $\sum_{i=1}^{n} i = \frac{n(n+1)}{2}$ |
 | `$\alpha, \beta, \gamma, \Delta, \Omega$` | $\alpha, \beta, \gamma, \Delta, \Omega$ |
 
+A `$` starts a formula only with no space after it, and ends one only with no
+space before it and no digit or letter after it: $5 and $10 are prices. Write
+`\$` for a dollar sign that must not start one. The ƒ(x) button in the title bar
+(⇧⌘M) turns formulas off for a document.
+
 ### Display math — wrap in `$$...$$` on its own lines
 
 ```
@@ -354,4 +359,5 @@ You can include **Markdown** inside.
 | Decrease font size | ⌘− |
 | Actual size | ⌘0 |
 | Settings | ⌘, |
-| Cheat sheet | ⌘? |
+| Typeset formulas on / off | ⇧⌘M |
+| Cheat sheet | ⌘/ |

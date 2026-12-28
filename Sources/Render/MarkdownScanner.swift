@@ -18,9 +18,19 @@ struct MarkdownScanner {
     private var blockStarts: [Int] = []
     /// Offsets of the blank lines, ascending.
     private var blankLines: [Int] = []
+    /// All lines, ascending.
+    private var lines: [Line] = []
+
+    private struct Line {
+        let start: Int
+        var isQuoted = false    // starts with ">"
+        var isTableRow = false  // starts with "|", after any list or quote marker
+    }
     /// By closing delimiter: there is none before this offset. Without it, a
-    /// line of "$a $a $a ..." is searched to its end from every "$".
+    /// text of "\( \( \( ..." is searched to its end from every "\(".
     private var noCloseBefore: [[UInt8]: Int] = [:]
+    /// Offset of each "{" to that of its "}" in the same block.
+    private var braces: [Int: Int] = [:]
 
     private static let backtick = UInt8(ascii: "`")
     private static let dollar = UInt8(ascii: "$")
@@ -29,6 +39,7 @@ struct MarkdownScanner {
     init(_ source: String) {
         bytes = Array(source.utf8)
         findBlocks()
+        if bytes.contains(Self.dollar) { findBraces() }
     }
 
     // MARK: - Regions starting at an offset
@@ -89,24 +100,80 @@ struct MarkdownScanner {
         return nil
     }
 
-    /// End of the $...$ at `i`: on one line, no space inside either delimiter,
-    /// no code span.
+    /// End of the $...$ at `i`. Nothing in Markdown says whether a dollar sign
+    /// is money, a shell variable or math, so this follows Pandoc's rules:
+    /// - the opening "$" has no white space after it;
+    /// - the closing "$" has none before it, and no digit or letter after it
+    ///   (the letter is our own rule, for "$HOME/$USER");
+    /// - the first "$" after the opening one closes it or there is no formula.
+    /// A formula stays in its block, and its braces must balance, as in TeX.
     mutating func inlineMathEnd(at i: Int) -> Int? {
-        let space = UInt8(ascii: " "), key = [Self.dollar]
-        guard has(key, at: i), i >= noCloseBefore[key, default: 0], i + 1 < bytes.count,
-              ![Self.dollar, space, Self.newline].contains(bytes[i + 1]) else { return nil }
+        guard bytes[i] == Self.dollar, i + 1 < bytes.count,
+              !Self.isSpace(bytes[i + 1]), bytes[i + 1] != Self.dollar else { return nil }
+        let limit = Self.first(in: blockStarts, after: i) ?? bytes.count
+        let line = self.line(at: i)
+        // Takes linear time over the whole text: an opening "$" does not look
+        // past the next one, nor out of the braces it is in.
         var j = i + 1
-        while j < bytes.count, bytes[j] != Self.newline {
-            if bytes[j] == Self.dollar, bytes[j - 1] != space { return j + 1 }
-            if bytes[j] == Self.backtick {
-                if codeSpanEnd(at: j) != nil { break }
+        while j < limit {
+            switch bytes[j] {
+            case Self.dollar:
+                let after = j + 1 < bytes.count ? bytes[j + 1] : Self.newline
+                return Self.isSpace(bytes[j - 1]) || Self.isLetterOrDigit(after) ? nil : j + 1
+            case UInt8(ascii: "\\"):
+                j += 2
+            case UInt8(ascii: "{"):
+                guard let close = braces[j] else { return nil }
+                j = close + 1
+            case UInt8(ascii: "}"):
+                return nil
+            case UInt8(ascii: "|") where line.isTableRow:
+                return nil  // the end of the table cell
+            case UInt8(ascii: "<") where j + 1 < bytes.count && bytes[j + 1] == UInt8(ascii: "/"):
+                return nil  // an HTML tag, such as those DiffAnnotator adds
+            case Self.backtick:
+                if codeSpanEnd(at: j) != nil { return nil }
                 j = backtickRunEnd(at: j)
-            } else {
+            case Self.newline:
+                j = line.isQuoted ? skipIndent(from: j + 1, to: limit) : j + 1
+            default:
                 j += 1
             }
         }
-        noCloseBefore[key] = j
         return nil
+    }
+
+    /// The formula from `start` to `end`, delimiters included, without what
+    /// belongs to the Markdown around it: ">" at the start of further lines in
+    /// a block quote, and the backslash of "\|" in a table.
+    func inlineMathText(from start: Int, to end: Int) -> String {
+        let line = self.line(at: start)
+        var out: [UInt8] = []
+        var i = start
+        while i < end {
+            if line.isTableRow, bytes[i] == UInt8(ascii: "\\"), bytes[i + 1] == UInt8(ascii: "|") { i += 1 }
+            out.append(bytes[i])
+            i += 1
+            if line.isQuoted, bytes[i - 1] == Self.newline { i = skipIndent(from: i, to: end) }
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    private func line(at i: Int) -> Line {
+        var low = 0, high = lines.count
+        while low < high {
+            let mid = (low + high) / 2
+            if lines[mid].start > i { high = mid } else { low = mid + 1 }
+        }
+        return lines[low - 1]
+    }
+
+    private static func isSpace(_ b: UInt8) -> Bool {
+        b == 0x20 || (0x09...0x0D).contains(b)
+    }
+
+    private static func isLetterOrDigit(_ b: UInt8) -> Bool {
+        (0x30...0x39).contains(b) || (0x61...0x7A).contains(b | 0x20)
     }
 
     /// Whether `i` is a backslash that makes the next character an ordinary
@@ -130,6 +197,7 @@ struct MarkdownScanner {
             let end = bytes[start...].firstIndex(of: Self.newline) ?? bytes.count
             defer { start = end + 1 }
             var i = skipIndent(from: start, to: end)
+            lines.append(Line(start: start, isQuoted: bytes[start..<i].contains(UInt8(ascii: ">"))))
 
             if let fence = openFence {
                 let close = runEnd(of: fence.char, from: i, to: end)
@@ -155,7 +223,9 @@ struct MarkdownScanner {
             }
             let hashes = runEnd(of: UInt8(ascii: "#"), from: i, to: end) - i
             afterHeading = (1...6).contains(hashes) && isSpaceOrEnd(i + hashes, end)
-            if afterHeading || (i < end && bytes[i] == UInt8(ascii: "|")) { startsBlock = true }
+            let isTableRow = i < end && bytes[i] == UInt8(ascii: "|")
+            lines[lines.count - 1].isTableRow = isTableRow
+            if afterHeading || isTableRow { startsBlock = true }
 
             if i < end, bytes[i] == Self.backtick || bytes[i] == UInt8(ascii: "~") {
                 let char = bytes[i]
@@ -169,6 +239,25 @@ struct MarkdownScanner {
             if startsBlock { blockStarts.append(start) }
         }
         if let fence = openFence { fences[fence.at] = bytes.count }
+    }
+
+    private mutating func findBraces() {
+        var open: [Int] = []
+        var nextBlock = 0  // index into blockStarts
+        var i = 0
+        while i < bytes.count {
+            while nextBlock < blockStarts.count, blockStarts[nextBlock] <= i {
+                open.removeAll(keepingCapacity: true)
+                nextBlock += 1
+            }
+            switch bytes[i] {
+            case UInt8(ascii: "\\"): i += 1
+            case UInt8(ascii: "{"):  open.append(i)
+            case UInt8(ascii: "}"):  if let start = open.popLast() { braces[start] = i }
+            default: break
+            }
+            i += 1
+        }
     }
 
     /// Skips white space and block quote markers.

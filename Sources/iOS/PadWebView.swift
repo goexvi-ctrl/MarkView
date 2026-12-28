@@ -2,20 +2,22 @@ import SwiftUI
 import WebKit
 
 // Command surface for the toolbar: holds the web view, per-document zoom
-// (persisted via the shared ZoomMemory), and JS-side setting updates.
+// (persisted via Remembered.zoom), and JS-side setting updates.
 @MainActor
 final class WebViewProxy: ObservableObject {
 
     private(set) weak var webView: WKWebView?
     private var documentKey: DocumentKey?
     private(set) var currentZoom: Double = 1.0
+    /// Whether the page has a formula in it.
+    @Published var pageHasMath = false
 
     func attach(webView: WKWebView, fileURL: URL?) {
         self.webView = webView
         if let fileURL {
             let key = DocumentKey(url: fileURL)
             documentKey = key
-            currentZoom = ZoomMemory.shared.zoom(for: key) ?? 1.0
+            currentZoom = Remembered.zoom[key] ?? 1.0
         }
     }
 
@@ -27,7 +29,7 @@ final class WebViewProxy: ObservableObject {
         currentZoom = factor
         webView?.evaluateJavaScript("setZoom(\(factor))", completionHandler: nil)
         if let documentKey {
-            ZoomMemory.shared.setZoom(factor, for: documentKey)
+            Remembered.zoom[documentKey] = factor
         }
     }
 
@@ -51,6 +53,7 @@ struct PadWebView: UIViewRepresentable {
     let fileType: MarkdownDocument.FileType
     let fileURL: URL?
     let allowUnsafeHTML: Bool
+    let math: Bool
     let proxy: WebViewProxy
     // When set (tab context), the position is restored on creation and kept
     // updated from JS scroll events, so switching tabs preserves the place.
@@ -80,9 +83,10 @@ struct PadWebView: UIViewRepresentable {
         coordinator.webView = webView
         coordinator.currentDark = context.environment.colorScheme == .dark
         coordinator.onScroll = { [scrollY] y in scrollY?.wrappedValue = y }
+        coordinator.onMath = { [weak proxy] found in proxy?.pageHasMath = found }
         coordinator.load(
             text: text, fileType: fileType, fileURL: fileURL,
-            allowUnsafeHTML: allowUnsafeHTML, zoom: proxy.currentZoom,
+            allowUnsafeHTML: allowUnsafeHTML, math: math, zoom: proxy.currentZoom,
             restoreScroll: scrollY?.wrappedValue ?? 0
         )
         return webView
@@ -91,10 +95,11 @@ struct PadWebView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onScroll = { [scrollY] y in scrollY?.wrappedValue = y }
-        if coordinator.loadedText != text || coordinator.loadedAllowUnsafeHTML != allowUnsafeHTML {
+        if coordinator.loadedText != text || coordinator.loadedAllowUnsafeHTML != allowUnsafeHTML
+            || coordinator.loadedMath != math {
             coordinator.load(
                 text: text, fileType: fileType, fileURL: fileURL,
-                allowUnsafeHTML: allowUnsafeHTML, zoom: proxy.currentZoom,
+                allowUnsafeHTML: allowUnsafeHTML, math: math, zoom: proxy.currentZoom,
                 restoreScroll: coordinator.lastScrollY
             )
         }
@@ -123,10 +128,12 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
     private(set) var nonce = ""
     private(set) var loadedText: String?
     private(set) var loadedAllowUnsafeHTML = false
+    private(set) var loadedMath = true
     private var documentURL: URL?
     var currentDark = false
     var lastScrollY: Double = 0
     var onScroll: ((Double) -> Void)?
+    var onMath: ((Bool) -> Void)?
     private var pendingScrollRestore: Double = 0
 
     // Large-file threshold: render off the main thread above this character count.
@@ -143,12 +150,14 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
         fileType: MarkdownDocument.FileType,
         fileURL: URL?,
         allowUnsafeHTML: Bool,
+        math: Bool,
         zoom: Double,
         restoreScroll: Double = 0
     ) {
         guard let webView else { return }
         loadedText = text
         loadedAllowUnsafeHTML = allowUnsafeHTML
+        loadedMath = math
         documentURL = fileURL
         pendingScrollRestore = restoreScroll
 
@@ -160,7 +169,7 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
         if text.count > Self.asyncRenderThreshold {
             Task.detached(priority: .userInitiated) {
                 let rendered = MarkdownRenderer.render(
-                    text: text, fileType: fileType, allowUnsafeHTML: allowUnsafeHTML
+                    text: text, fileType: fileType, allowUnsafeHTML: allowUnsafeHTML, math: math
                 )
                 let body = baseDir.map {
                     LocalImageRewriter.rewriteLocalImageSources(in: rendered, baseDir: $0)
@@ -169,21 +178,21 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
                     guard let self, self.nonce == newNonce else { return }
                     let html = HTMLTemplate.build(
                         body: body, settings: SettingsStore.shared,
-                        zoomFactor: zoom, nonce: newNonce
+                        zoomFactor: zoom, nonce: newNonce, math: math
                     )
                     self.webView?.loadHTMLString(html, baseURL: baseDir)
                 }
             }
         } else {
             let rendered = MarkdownRenderer.render(
-                text: text, fileType: fileType, allowUnsafeHTML: allowUnsafeHTML
+                text: text, fileType: fileType, allowUnsafeHTML: allowUnsafeHTML, math: math
             )
             let body = baseDir.map {
                 LocalImageRewriter.rewriteLocalImageSources(in: rendered, baseDir: $0)
             } ?? rendered
             let html = HTMLTemplate.build(
                 body: body, settings: SettingsStore.shared,
-                zoomFactor: zoom, nonce: newNonce
+                zoomFactor: zoom, nonce: newNonce, math: math
             )
             webView.loadHTMLString(html, baseURL: baseDir)
         }
@@ -223,6 +232,9 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
         // Sync mermaid + data-color-scheme with the current appearance; the
         // CSS itself already follows prefers-color-scheme.
         if currentDark { applyAppearance() }
+        webView.evaluateJavaScript("hasMath()") { [weak self] result, _ in
+            self?.onMath?(result as? Bool ?? false)
+        }
     }
 
     // MARK: - Link actions
