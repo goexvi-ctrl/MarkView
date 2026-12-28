@@ -3,8 +3,9 @@
 # Usage:
 #   make            build MarkView.app (Release)
 #   make build      same as above
-#   make install    build (if needed) and install into /Applications,
-#                    then register it with Launch Services
+#   make install    install the app that "make build" left into /Applications,
+#                    then register it with Launch Services.  Does not build:
+#                    the account that builds may not be the one with sudo.
 #   make clean      remove local build output
 
 PROJECT_DIR   := .
@@ -30,7 +31,7 @@ build:
 		-derivedDataPath "$(BUILD_DIR)" \
 		build
 
-install: build
+install:
 	sudo rm -rf "$(INSTALLED_APP)"
 	sudo cp -R "$(BUILT_APP)" "$(INSTALLED_APP)"
 	sudo $(LSREGISTER) -f "$(INSTALLED_APP)"
