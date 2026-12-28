@@ -118,10 +118,9 @@ enum HTMLTemplate {
         let leftEsc = MarkdownRenderer.htmlEscape(leftLabel)
         let rightEsc = MarkdownRenderer.htmlEscape(rightLabel)
         let statsEsc = MarkdownRenderer.htmlEscape(stats)
-        // Only the page's own inline script carries this nonce.
-        let scriptNonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        // The page has no inline script, so nothing carries this nonce.
         let csp = contentSecurityPolicy(remoteImages: remoteImages)
-            .replacingOccurrences(of: "{{NONCE}}", with: scriptNonce)
+            .replacingOccurrences(of: "{{NONCE}}", with: UUID().uuidString)
 
         return """
         <!DOCTYPE html>
@@ -149,14 +148,12 @@ enum HTMLTemplate {
             font-size: calc(var(--base-font-size) * var(--zoom));
             display: flex;
             flex-direction: column;
-            background: var(--bg, #fff);
-            color: var(--fg, #24292f);
           }
           .compare-header {
             flex-shrink: 0;
             padding: 4px 10px;
-            background: #f6f8fa;
-            border-bottom: 1px solid #d0d7de;
+            background: var(--color-canvas-subtle);
+            border-bottom: 1px solid var(--color-border-default);
             font-family: var(--code-font);
             font-size: 10px;
             display: flex;
@@ -196,7 +193,7 @@ enum HTMLTemplate {
             right: 0;
             bottom: 0;
             width: 12px;
-            background-color: #f1f1f1;
+            background-color: var(--color-canvas-subtle);
             z-index: 10;
             cursor: pointer;
           }
@@ -204,7 +201,8 @@ enum HTMLTemplate {
             position: absolute;
             left: 1px;
             right: 1px;
-            background-color: #c1c1c1;
+            background-color: var(--color-fg-muted);
+            opacity: 0.45;
             border-radius: 6px;
             min-height: 20px;
             cursor: grab;
@@ -213,7 +211,6 @@ enum HTMLTemplate {
             position: absolute;
             left: 0;
             right: 0;
-            height: 4px;
             border-radius: 2px;
             pointer-events: none;
             z-index: 11;
@@ -221,7 +218,7 @@ enum HTMLTemplate {
           .left-track .diff-marker { background-color: #d73a49; }
           .right-track .diff-marker { background-color: #28a745; }
           .pane-with-gutter + .pane-with-gutter .compare-pane {
-            border-left: 1px solid #d0d7de;
+            border-left: 1px solid var(--color-border-default);
           }
           .pane-label {
             font-family: var(--code-font);
@@ -229,40 +226,8 @@ enum HTMLTemplate {
             font-weight: 600;
             margin: 0 0 8px 0;
             padding-bottom: 4px;
-            border-bottom: 1px solid #eaeef2;
+            border-bottom: 1px solid var(--color-border-muted);
             opacity: 0.85;
-          }
-          /* Basic block-level hinting for H2.2 (refined in H2.3) */
-          .compare-pane .older-hint { background: #ffebe9; }
-          .compare-pane .newer-hint { background: #dafbe1; }
-
-          /* Visual diff highlighting for math formulas (and text).
-             For any math formula that differs at all between the two sides, we wrap the
-             *entire clean* formula (the actual content from that version) in a <span class="diff-removed">
-             or <span class="diff-added">. This gives a whole-formula red tint on the left/older side
-             and green tint on the right/newer side, without ever putting HTML or extra LaTeX
-             commands inside the math delimiters (so KaTeX always renders the real content cleanly).
-             No strikethrough or underline is applied to the math itself. */
-          .diff-removed {
-            background: #ffcccc !important;
-            padding: 1px 3px;
-            border-radius: 3px;
-            /* no strikethrough on math areas */
-            text-decoration: none !important;
-          }
-          .diff-added {
-            background: #ccffcc !important;
-            padding: 1px 3px;
-            border-radius: 3px;
-            text-decoration: none !important;
-          }
-          /* Ensure the background tint shows through the KaTeX rendering */
-          .diff-removed .katex,
-          .diff-added .katex,
-          .diff-removed .katex * ,
-          .diff-added .katex * {
-            background: inherit !important;
-            text-decoration: none !important;
           }
         </style>
         <!-- Strong override after theme.css so comparison always uses full window width
@@ -298,21 +263,19 @@ enum HTMLTemplate {
           <div class="pane-wrapper">
             <div class="compare-pane" id="left-pane">
               <div class="pane-label">\(leftEsc)</div>
-              \(leftBody)
+              <div class="pane-content"><template>\(leftBody)</template></div>
             </div>
             <div class="scrollbar-track left-track" id="left-track">
               <div class="scrollbar-thumb" id="left-thumb"></div>
-              <!-- diff markers added by JS -->
             </div>
           </div>
           <div class="pane-wrapper">
             <div class="compare-pane" id="right-pane">
               <div class="pane-label">\(rightEsc)</div>
-              \(rightBody)
+              <div class="pane-content"><template>\(rightBody)</template></div>
             </div>
             <div class="scrollbar-track right-track" id="right-track">
               <div class="scrollbar-thumb" id="right-thumb"></div>
-              <!-- diff markers added by JS -->
             </div>
           </div>
         </div>
@@ -324,196 +287,9 @@ enum HTMLTemplate {
              no #content in this page, searches document.body (both diff panes). -->
         <script src="asset://find.js"></script>
         <script src="asset://math.js"></script>
+        <script src="asset://diagrams.js"></script>
         <script src="asset://print.js"></script>
-        <script nonce="\(scriptNonce)">
-        const BRIDGE_NONCE = 'compare-only';
-
-        (function() {
-          function initCustomScrollbar(paneId, trackId, thumbId, isLeft) {
-            const pane = document.getElementById(paneId);
-            const track = document.getElementById(trackId);
-            const thumb = document.getElementById(thumbId);
-            if (!pane || !track || !thumb) return;
-
-            function updateThumb() {
-              const scrollHeight = pane.scrollHeight;
-              const clientHeight = pane.clientHeight;
-              if (scrollHeight <= clientHeight) {
-                thumb.style.display = 'none';
-                return;
-              }
-              thumb.style.display = 'block';
-              const ratio = clientHeight / scrollHeight;
-              const thumbHeight = Math.max(20, ratio * track.clientHeight);
-              thumb.style.height = thumbHeight + 'px';
-
-              const scrollRatio = pane.scrollTop / (scrollHeight - clientHeight);
-              const maxThumbTop = track.clientHeight - thumbHeight;
-              thumb.style.top = (scrollRatio * maxThumbTop) + 'px';
-            }
-
-            // Sync thumb when content scrolls
-            pane.addEventListener('scroll', updateThumb);
-            window.addEventListener('resize', updateThumb);
-
-            // Click on track (not thumb) to jump
-            track.addEventListener('click', function(ev) {
-              if (ev.target === thumb) return;
-              const rect = track.getBoundingClientRect();
-              const clickFrac = (ev.clientY - rect.top) / rect.height;
-              const targetScroll = clickFrac * (pane.scrollHeight - pane.clientHeight);
-              pane.scrollTo({ top: targetScroll, behavior: 'smooth' });
-            });
-
-            // Drag the thumb
-            let isDragging = false;
-            let dragStartY = 0;
-            let dragStartScroll = 0;
-
-            thumb.addEventListener('mousedown', function(ev) {
-              isDragging = true;
-              dragStartY = ev.clientY;
-              dragStartScroll = pane.scrollTop;
-              document.body.style.userSelect = 'none';
-              ev.preventDefault();
-            });
-
-            document.addEventListener('mousemove', function(ev) {
-              if (!isDragging) return;
-              const deltaY = ev.clientY - dragStartY;
-              const trackHeight = track.clientHeight;
-              const thumbHeight = thumb.clientHeight;
-              const scrollableHeight = pane.scrollHeight - pane.clientHeight;
-              const dragRatio = deltaY / (trackHeight - thumbHeight);
-              pane.scrollTop = dragStartScroll + dragRatio * scrollableHeight;
-            });
-
-            document.addEventListener('mouseup', function() {
-              if (isDragging) {
-                isDragging = false;
-                document.body.style.userSelect = '';
-                updateThumb();
-              }
-            });
-
-            // Initial position
-            setTimeout(updateThumb, 0);
-          }
-
-          function placeDiffMarkers(paneId, trackId, isLeft) {
-            const pane = document.getElementById(paneId);
-            const track = document.getElementById(trackId);
-            if (!pane || !track) return;
-
-            // Remove old markers (keep the thumb)
-            track.querySelectorAll('.diff-marker').forEach(m => m.remove());
-
-            const selector = isLeft ? '.diff-removed' : '.diff-added';
-            const changedElements = pane.querySelectorAll(selector);
-            const scrollHeight = pane.scrollHeight;
-            if (scrollHeight <= 0) return;
-
-            changedElements.forEach(el => {
-              // Use the top of the changed element relative to the scrollable content
-              const frac = el.offsetTop / scrollHeight;
-              const marker = document.createElement('div');
-              marker.className = 'diff-marker ' + (isLeft ? 'removed' : 'added');
-              marker.style.top = (frac * 100) + '%';
-              track.appendChild(marker);
-            });
-          }
-
-          function initAll() {
-            initCustomScrollbar('left-pane', 'left-track', 'left-thumb', true);
-            initCustomScrollbar('right-pane', 'right-track', 'right-thumb', false);
-
-            // Rich content post-processing for the comparison panes.
-            // The comparison document loads the vendor scripts (highlight / katex+auto-render / mermaid)
-            // but does not load app.js, so we must explicitly drive the same pipeline here
-            // (math, diagrams, syntax highlighting) before the diff markers are placed.
-            (function processRichContent() {
-              // 1. Mermaid: convert fenced mermaid code blocks inside the panes to renderable divs.
-              //    We do a lightweight version of the app.js mermaid handling.
-              if (typeof mermaid !== 'undefined' && mermaid) {
-                try {
-                  // Initialize (safe to call multiple times in modern mermaid).
-                  if (typeof mermaid.initialize === 'function') {
-                    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
-                  }
-                  // Find candidates in both panes (the bodies contain the cmark output).
-                  const panes = [document.getElementById('left-pane'), document.getElementById('right-pane')];
-                  panes.forEach(function(pane) {
-                    if (!pane) return;
-                    const codes = pane.querySelectorAll('pre code');
-                    codes.forEach(function(code) {
-                      const cls = code.className || '';
-                      const text = (code.textContent || '').trim();
-                      const isMermaid = cls.indexOf('language-mermaid') !== -1 || /^graph |^sequenceDiagram|^classDiagram|^stateDiagram|^erDiagram|^flowchart |^gantt |^pie |^journey |^gitGraph |^mindmap |^quadrantChart /i.test(text);
-                      if (!isMermaid) return;
-                      const pre = code.parentElement;
-                      if (!pre || pre.tagName !== 'PRE') return;
-                      const div = document.createElement('div');
-                      div.className = 'mermaid';
-                      div.textContent = text;  // let mermaid read the source
-                      // Preserve a data attribute so re-themes (if ever added) could work.
-                      div.setAttribute('data-mermaid-source', text);
-                      pre.parentNode.replaceChild(div, pre);
-                    });
-                  });
-                  // Render all .mermaid divs we just created.
-                  if (typeof mermaid.run === 'function') {
-                    mermaid.run();
-                  } else if (typeof mermaid.init === 'function') {
-                    mermaid.init(undefined, document.querySelectorAll('.mermaid'));
-                  }
-                } catch (e) {
-                  // Non-fatal; diagrams will just show their source.
-                }
-              }
-
-              // 2. Syntax highlighting (after mermaid conversion so we don't highlight mermaid source).
-              if (typeof hljs !== 'undefined' && hljs && typeof hljs.highlightElement === 'function') {
-                try {
-                  const codes = document.querySelectorAll('#left-pane pre code, #right-pane pre code');
-                  codes.forEach(function(block) {
-                    const cls = block.className || '';
-                    if (cls.indexOf('language-mermaid') !== -1) return;
-                    // If it already looks highlighted, skip.
-                    if (block.className.indexOf('hljs') === -1) {
-                      hljs.highlightElement(block);
-                    }
-                  });
-                } catch (e) {}
-              }
-
-              // 3. Math. Must run after mermaid, so that ignoredClasses works.
-              //    DiffAnnotator's \\color{...} needs no special KaTeX options.
-              try { runKaTeX(); } catch (e) {}
-            })();
-
-            // Place markers after everything (including mermaid/katex/highlight) has rendered.
-            // The rich content above may change heights, so markers are intentionally after.
-            setTimeout(function() {
-              placeDiffMarkers('left-pane', 'left-track', true);
-              placeDiffMarkers('right-pane', 'right-track', false);
-            }, 180);
-
-            // Re-place on resize in case layout changes heights
-            window.addEventListener('resize', function() {
-              setTimeout(function() {
-                placeDiffMarkers('left-pane', 'left-track', true);
-                placeDiffMarkers('right-pane', 'right-track', false);
-              }, 50);
-            });
-          }
-
-          if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initAll);
-          } else {
-            initAll();
-          }
-        })();
-        </script>
+        <script src="asset://compare.js"></script>
         </body>
         </html>
         """

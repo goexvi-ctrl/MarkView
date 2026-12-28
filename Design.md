@@ -124,6 +124,8 @@ MarkView/
       template.html
       theme.css                 # GitHub-like light + dark
       app.js                    # bridge, code controls, zoom, slugger
+      compare.js                # the comparison page (Section 5.10)
+      diagrams.js, math.js, find.js, print.js   # shared by both pages
       vendor/
         highlight.min.js + github theme css
         katex.min.js + katex.css + auto-render.js
@@ -186,7 +188,8 @@ with the page's own ids. `scrollToAnchor` looks for the prefixed form first.
 ### 5.4 Mermaid
 - Fenced ```` ```mermaid ```` blocks arrive as
   `<pre><code class="language-mermaid">`.
-- In `app.js`, **before** syntax highlighting: find those nodes, extract text,
+- In `diagrams.js`, shared with the comparison page, **before** syntax
+  highlighting: find those nodes, extract text,
   replace with a `<div class="mermaid">` and call `mermaid.render`. The
   light/dark theme is chosen from the OS appearance.
 - `mermaid.render` first removes any element with the id it is given, so that
@@ -239,6 +242,26 @@ preformatted text:
   reader scrolls, as the last ones may not reach the top of the window.
 - On the Mac a sidebar in an `NSSplitViewController`; it does not take keyboard
   focus. Not in comparisons. On the iPad a popover.
+
+### 5.10 Comparison
+- `DiffAnnotator` compares the two **rendered** pages, after the sanitizer, not
+  their Markdown: marks in Markdown break headings, tables and links. It splits
+  the pages into words, each with its looks (bold, link target, kind of block),
+  finds first the blocks and lines both have, then the words between those, and
+  puts `<del class="diff-removed">` or `<ins class="diff-added">` around the
+  others, inside the elements they are in. Formulas, images, checkboxes and
+  rules get the class themselves. Beside a text file looks do not count.
+- The longest common subsequence is exact up to a limit. Above it the texts are
+  first split at what occurs once in both, so time stays about linear.
+- `HTMLTemplate.buildComparison` makes the page and `compare.js` runs it. Each
+  body comes in a `<template>`, so a tag it leaves open cannot reach the other.
+  highlight.js wants plain text: the marks are put back into code afterwards.
+  A diagram with a change is marked as a whole.
+- Images: `mvimg://localhost/` for the left document and `mvimg://compared/` for
+  the right. Each is confined to its own folder. Two versions of one file both
+  show the images there are now.
+- A document cannot bring marks of its own: the sanitizer drops classes that
+  start with `diff-`.
 
 ---
 

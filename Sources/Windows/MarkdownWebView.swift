@@ -259,6 +259,7 @@ final class MarkdownWebViewController: NSViewController {
         self.comparedURL = comparedURL
         pageAllowsRemoteImages = allowsRemoteImages(comparedWith: comparedURL)
         imageHandler.documentDirectory = document.fileURL.deletingLastPathComponent()
+        imageHandler.comparedDirectory = comparedURL?.deletingLastPathComponent()
         webView.loadHTMLString(html, baseURL: baseURL)
     }
 
@@ -318,12 +319,14 @@ final class MarkdownWebViewController: NSViewController {
         comparedURL = nil
         // The policy on images is part of the page: a change needs a new one.
         let remoteImages = allowsRemoteImages(comparedWith: nil)
-        let isUpdate = hasInitialContentLoaded && pageAllowsRemoteImages == remoteImages
+        // Nor can a page be updated that is still loading: its scripts may not be there.
+        let isUpdate = hasInitialContentLoaded && !webView.isLoading && pageAllowsRemoteImages == remoteImages
         pageAllowsRemoteImages = remoteImages
         page.begin(updatingInPlace: isUpdate)
         let generation = page.generation
         renderedUnsafeHTML = unsafe
         imageHandler.documentDirectory = baseDir
+        imageHandler.comparedDirectory = nil
 
         // Effective source for this render (may be a git historical snapshot).
         let sourceText = historicalOverride?.text ?? doc.text

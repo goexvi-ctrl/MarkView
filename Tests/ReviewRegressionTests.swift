@@ -336,7 +336,6 @@ struct RegionScanTests {
         let out = MarkdownRenderer.renderMarkdown(source)
         #expect(!out.contains("math-display"))
         #expect(!out.contains("&amp;lt;"))
-        #expect(!DiffAnnotator.atomize(source).placeholders.values.contains { $0.kind == .math })
     }
 
     @Test("Backslashes in code are kept when a dollar sign comes before")
@@ -355,7 +354,7 @@ struct RegionScanTests {
     @Test("Scanning takes linear time", arguments: ["$a ", "$$ `a` ", "\\( ", "` `` ``` ", "- `\n", "> "])
     func linear(_ unit: String) {
         let source = String(repeating: unit, count: 200_000 / unit.utf8.count)
-        let took = ContinuousClock().measure { _ = DiffAnnotator.atomize(source) }
+        let took = ContinuousClock().measure { _ = MarkdownRenderer.renderMarkdown(source) }
         #expect(took < .seconds(5))
     }
 }

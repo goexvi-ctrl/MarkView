@@ -85,12 +85,15 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
 //
 // What may be served is decided by LocalImagePolicy: by default only regular
 // image files inside the current document's directory subtree. The owner sets
-// documentDirectory before each load.
+// documentDirectory before each load. In a comparison of two files each may show
+// images of its own directory only; the host of the URL says whose it is.
 @MainActor
 final class LocalImageSchemeHandler: NSObject, WKURLSchemeHandler {
 
     /// Directory of the document being shown; nil refuses everything.
     var documentDirectory: URL?
+    /// That of the second file in a comparison, if there is one.
+    var comparedDirectory: URL?
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         guard let url = urlSchemeTask.request.url, !url.path.isEmpty else {
@@ -98,6 +101,8 @@ final class LocalImageSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
 
+        let documentDirectory = url.host() == LocalImageRewriter.Document.compared.rawValue
+            ? comparedDirectory : documentDirectory
         let allowOutside = UserDefaults.standard.bool(forKey: LocalImagePolicy.allowOutsideDefaultsKey)
         let confine = documentDirectory.map {
             LocalImagePolicy.mustConfine(documentDirectory: $0, allowOutside: allowOutside)

@@ -63,8 +63,6 @@ struct MathTests {
         let out = MarkdownRenderer.renderMarkdown("$a *b* c$\n\n$$\nx\n$$", math: false)
         #expect(out.contains("$a <em>b</em> c$"))
         #expect(!out.contains("math-"))
-        let (left, _) = DiffAnnotator.diffedMarkdownSourcesWordByWord(leftText: "$x$", rightText: "$y$", math: false)
-        #expect(!left.contains("color"))
     }
 
     @Test("A formula in an attribute stays one", arguments: [
@@ -94,7 +92,7 @@ struct MathTests {
         let n = 200_000 / unit.utf8.count
         let sources = [String(repeating: unit, count: n), String(repeating: "${", count: 60_000)
             + String(repeating: "}", count: 60_000) + String(repeating: unit, count: n / 2)]
-        let took = ContinuousClock().measure { for s in sources { _ = DiffAnnotator.atomize(s) } }
+        let took = ContinuousClock().measure { for s in sources { _ = MarkdownRenderer.renderMarkdown(s) } }
         #expect(took < .seconds(5), "\(took)")
     }
 }

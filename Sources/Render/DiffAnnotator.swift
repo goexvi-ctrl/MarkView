@@ -1,377 +1,526 @@
 import Foundation
 
-// Pure-Swift word/line diff annotation for the side-by-side comparison view (H2.3/H4.1).
+// Marks what differs between two documents, for the comparison view.
 //
-// Given the Markdown source of two document versions, produces rewritten sources
-// with <del class="diff-removed"> / <ins class="diff-added"> wrappers around the
-// words that differ, so the normal MarkdownRenderer pipeline yields rendered
-// pages whose changed parts carry tint + scrollbar-marker classes.
+// It compares the rendered pages, not their Markdown. Marks put into Markdown
+// end up around "#", "|" or "[x](y)", which then mean nothing any more, and a
+// text file would show them. In a page they go around the words inside of the
+// elements, so a changed heading is still a heading.
 //
-// Math and code need special handling because injecting HTML tags inside
-// $...$ delimiters breaks KaTeX, and tags inside code spans/fences are
-// HTML-escaped by cmark and would show up as literal text:
-//   - Math regions are atomized (whole formula = one diff token). A changed
-//     formula is re-emitted clean inside a <span class="diff-..."> and gets a
-//     \color{red}/\color{green} prefix inside the delimiters so the whole
-//     formula renders in the diff ink color.
-//   - Inline code spans are atomized; a changed span is wrapped in
-//     <span class="diff-..."> with the backticks intact inside.
-//   - Fenced code blocks are atomized; a changed block is re-emitted inside a
-//     <div class="diff-..."> HTML block separated by blank lines so cmark still
-//     parses the fence normally (whole-block tint, no markup inside the code).
+// The input is what MarkdownRenderer returns, so already sanitized; all that is
+// added are <del class="diff-removed"> or <ins class="diff-added"> around text,
+// and those classes on elements that are one thing: formulas, images,
+// checkboxes and rules. Code is marked like text. compare.js moves those marks
+// out of the way of highlight.js and Mermaid.
 //
-// No AppKit/cmark dependencies: this file is part of the SPM MarkViewCore
-// target so it can be unit-tested headlessly.
+// A word counts as changed also if only its looks did, say bold or the level of
+// the heading it is in. Pure Foundation; time is about linear in the size of the
+// documents, which may be hostile.
 enum DiffAnnotator {
 
-    // MARK: - Public entry points
-
-    /// Word-level diff: returns both sources rewritten with diff wrappers,
-    /// ready to be passed to MarkdownRenderer, with the same `math`.
-    static func diffedMarkdownSourcesWordByWord(leftText: String, rightText: String,
-                                                math: Bool = true) -> (left: String, right: String) {
-        let leftAtom = atomize(leftText, math: math)
-        let rightAtom = atomize(rightText, math: math)
-
-        let leftWords = extractWords(leftAtom.skeleton)
-        let rightWords = extractWords(rightAtom.skeleton)
-        let lcs = longestCommonSubsequence(leftWords, rightWords)
-
-        let leftWrapped = applyWordWrappers(
-            to: leftAtom.skeleton, sideWords: leftWords, lcs: lcs,
-            open: "<del class=\"diff-removed\">", close: "</del>")
-        let rightWrapped = applyWordWrappers(
-            to: rightAtom.skeleton, sideWords: rightWords, lcs: lcs,
-            open: "<ins class=\"diff-added\">", close: "</ins>")
-
-        let leftRestored = restoreAtoms(in: leftWrapped, placeholders: leftAtom.placeholders, removedSide: true)
-        let rightRestored = restoreAtoms(in: rightWrapped, placeholders: rightAtom.placeholders, removedSide: false)
-
-        return (leftRestored, rightRestored)
+    struct Comparison {
+        var left: String
+        var right: String
+        /// Whether anything was marked. Sources can differ and look the same.
+        var hasMarks: Bool
     }
 
-    /// Line-level diff annotation (used for the +/- stats line in the comparison header).
-    static func annotatedLines(leftLines: [String], rightLines: [String]) -> (left: [(line: String, removed: Bool)], right: [(line: String, added: Bool)]) {
-        let lcs = longestCommonSubsequence(leftLines, rightLines)
-        var leftAnn: [(String, Bool)] = []
-        var rightAnn: [(String, Bool)] = []
-        var li = 0
-        var ri = 0
-        var ci = 0
-        while ci < lcs.count {
-            while li < leftLines.count && leftLines[li] != lcs[ci] {
-                leftAnn.append((leftLines[li], true))
-                li += 1
+    /// Marks the differences between two rendered bodies. With
+    /// `comparingFormat` false only the text counts, for a Markdown document
+    /// beside a text file. `math`: whether the page will typeset \(...\).
+    static func compare(left: String, right: String, comparingFormat: Bool = true, math: Bool = true) -> Comparison {
+        var ids = TokenIDs()
+        let l = Page(left, ids: &ids, comparingFormat: comparingFormat, math: math)
+        let r = Page(right, ids: &ids, comparingFormat: comparingFormat, math: math)
+
+        // First whole blocks and lines, then the words between those that are
+        // the same. That is fast, and words do not match across the document.
+        var blockIDs: [[Int]: Int] = [:]
+        func number(_ page: Page) -> [Int] {
+            page.blocks.map { block in
+                let words = page.tokens[block].map(\.id)
+                if let id = blockIDs[words] { return id }
+                blockIDs[words] = blockIDs.count
+                return blockIDs.count - 1
             }
-            while ri < rightLines.count && rightLines[ri] != lcs[ci] {
-                rightAnn.append((rightLines[ri], true))
-                ri += 1
+        }
+        let same = matches(number(l), number(r))
+
+        var leftChanged = Array(repeating: true, count: l.tokens.count)
+        var rightChanged = Array(repeating: true, count: r.tokens.count)
+        let leftWords = l.tokens.map(\.id), rightWords = r.tokens.map(\.id)
+        var i = 0, j = 0  // tokens dealt with
+        for (a, b) in same + [(l.blocks.count, r.blocks.count)] {
+            let atEnd = a == l.blocks.count
+            let blockA = atEnd ? leftWords.count..<leftWords.count : l.blocks[a]
+            let blockB = atEnd ? rightWords.count..<rightWords.count : r.blocks[b]
+            for (x, y) in matches(Array(leftWords[i..<blockA.lowerBound]), Array(rightWords[j..<blockB.lowerBound])) {
+                leftChanged[i + x] = false
+                rightChanged[j + y] = false
             }
-            guard li < leftLines.count && ri < rightLines.count else { break }
-            leftAnn.append((leftLines[li], false))
-            rightAnn.append((rightLines[ri], false))
-            li += 1
-            ri += 1
-            ci += 1
+            for x in blockA { leftChanged[x] = false }
+            for y in blockB { rightChanged[y] = false }
+            i = blockA.upperBound
+            j = blockB.upperBound
         }
-        while li < leftLines.count {
-            leftAnn.append((leftLines[li], true))
-            li += 1
-        }
-        while ri < rightLines.count {
-            rightAnn.append((rightLines[ri], true))
-            ri += 1
-        }
-        return (leftAnn, rightAnn)
+
+        moveToBlockStarts(&leftChanged, l)
+        moveToBlockStarts(&rightChanged, r)
+
+        return Comparison(
+            left: l.marked(leftChanged, tag: "del", cssClass: "diff-removed"),
+            right: r.marked(rightChanged, tag: "ins", cssClass: "diff-added"),
+            hasMarks: leftChanged.contains(true) || rightChanged.contains(true))
     }
 
-    // MARK: - LCS + word helpers
+    /// "a b" to "a c / a b" can be taken as "a [c / a] b" or as "[a c] / a b".
+    /// Moves marks back to where a block starts if they can be, for the second.
+    private static func moveToBlockStarts(_ changed: inout [Bool], _ page: Page) {
+        let tokens = page.tokens
+        var isBlockStart = Array(repeating: false, count: tokens.count)
+        for block in page.blocks { isBlockStart[block.lowerBound] = true }
 
-    static func longestCommonSubsequence(_ a: [String], _ b: [String]) -> [String] {
-        let m = a.count, n = b.count
-        guard m > 0 && n > 0 else { return [] }
+        var start = 0
+        while start < tokens.count {
+            guard changed[start] else { start += 1; continue }
+            var end = start
+            while end < tokens.count, changed[end] { end += 1 }
+            var s = start, e = end
+            while !isBlockStart[s], s > 0, !changed[s - 1], tokens[s - 1].id == tokens[e - 1].id {
+                s -= 1
+                e -= 1
+            }
+            if s < start, isBlockStart[s] {
+                for t in s..<start { changed[t] = true }
+                for t in e..<end { changed[t] = false }
+            }
+            start = end
+        }
+    }
 
-        // Trim the common prefix and suffix before running the O(m*n) DP. These
-        // shared ends are always part of an optimal LCS, so this stays exact —
-        // but for two near-identical versions of the same document (the entire
-        // point of the comparison view) it shrinks a ~10k x 10k word table down
-        // to just the changed region, turning a multi-second, ~1 GB diff into a
-        // few milliseconds.
-        var lo = 0
-        while lo < m && lo < n && a[lo] == b[lo] { lo += 1 }
-        var hiA = m, hiB = n
-        while hiA > lo && hiB > lo && a[hiA - 1] == b[hiB - 1] { hiA -= 1; hiB -= 1 }
+    /// How many lines of the left text are not in the right one, and the other
+    /// way around. The kind of line ending does not matter.
+    static func changedLines(left: String, right: String) -> (removed: Int, added: Int) {
+        var ids: [Substring: Int] = [:]
+        func number(_ text: String) -> [Int] {
+            text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { line in
+                if let id = ids[line] { return id }
+                ids[line] = ids.count
+                return ids.count - 1
+            }
+        }
+        let l = number(left), r = number(right)
+        let same = matches(l, r).count
+        return (l.count - same, r.count - same)
+    }
 
-        let prefix = Array(a[0..<lo])
-        let suffix = Array(a[hiA..<m])
+    // MARK: - Longest common subsequence
 
-        let midA = Array(a[lo..<hiA])
-        let midB = Array(b[lo..<hiB])
-        let mm = midA.count, mn = midB.count
-        if mm == 0 || mn == 0 {
-            return prefix + suffix
+    /// Above this many cells for the exact method, texts are first split at
+    /// what occurs once in both.
+    private static let cellLimit = 2_000_000
+
+    /// Pairs of indices of equal elements, both ascending: the longest such list
+    /// unless the inputs are large and very different.
+    static func matches(_ a: [Int], _ b: [Int]) -> [(Int, Int)] {
+        var out: [(Int, Int)] = []
+        match(a, 0..<a.count, b, 0..<b.count, depth: 0, into: &out)
+        return out
+    }
+
+    private static func match(_ a: [Int], _ ra: Range<Int>, _ b: [Int], _ rb: Range<Int>, depth: Int,
+                              into out: inout [(Int, Int)]) {
+        var (lowA, highA, lowB, highB) = (ra.lowerBound, ra.upperBound, rb.lowerBound, rb.upperBound)
+        while lowA < highA, lowB < highB, a[lowA] == b[lowB] {
+            out.append((lowA, lowB))
+            lowA += 1
+            lowB += 1
+        }
+        while lowA < highA, lowB < highB, a[highA - 1] == b[highB - 1] {
+            highA -= 1
+            highB -= 1
         }
 
-        // Guard against a pathological near-total rewrite, where the DP table
-        // could still allocate hundreds of megabytes. Above the cap we treat the
-        // whole changed region as replaced (prefix+suffix is still a valid common
-        // subsequence); the renderer just shows that region fully highlighted on
-        // both sides instead of teasing out word-level islands.
-        let cellCap = 2_000_000
-        if mm * mn > cellCap {
-            return prefix + suffix
-        }
-
-        var dp = Array(repeating: Array(repeating: 0, count: mn + 1), count: mm + 1)
-        for i in 1...mm {
-            for j in 1...mn {
-                if midA[i-1] == midB[j-1] {
-                    dp[i][j] = dp[i-1][j-1] + 1
-                } else {
-                    dp[i][j] = max(dp[i-1][j], dp[i][j-1])
+        if lowA < highA, lowB < highB {
+            if (highA - lowA) * (highB - lowB) <= cellLimit {
+                matchExactly(a, lowA..<highA, b, lowB..<highB, into: &out)
+            } else if depth < 8 {
+                var (nextA, nextB) = (lowA, lowB)
+                for (x, y) in anchors(a, lowA..<highA, b, lowB..<highB) {
+                    match(a, nextA..<x, b, nextB..<y, depth: depth + 1, into: &out)
+                    out.append((x, y))
+                    (nextA, nextB) = (x + 1, y + 1)
+                }
+                if nextA > lowA {
+                    match(a, nextA..<highA, b, nextB..<highB, depth: depth + 1, into: &out)
                 }
             }
         }
-        var mid: [String] = []
-        var i = mm, j = mn
-        while i > 0 && j > 0 {
-            if midA[i-1] == midB[j-1] {
-                mid.append(midA[i-1])
-                i -= 1
-                j -= 1
-            } else if dp[i-1][j] > dp[i][j-1] {
-                i -= 1
+        for k in 0..<(ra.upperBound - highA) { out.append((highA + k, highB + k)) }
+    }
+
+    private static func matchExactly(_ a: [Int], _ ra: Range<Int>, _ b: [Int], _ rb: Range<Int>,
+                                     into out: inout [(Int, Int)]) {
+        let m = ra.count, n = rb.count, width = n + 1
+        // length[i * width + j]: of the best for a from i on and b from j on.
+        var length = [Int32](repeating: 0, count: (m + 1) * width)
+        length.withUnsafeMutableBufferPointer { length in
+            for i in stride(from: m - 1, through: 0, by: -1) {
+                let x = a[ra.lowerBound + i]
+                for j in stride(from: n - 1, through: 0, by: -1) {
+                    length[i * width + j] = x == b[rb.lowerBound + j]
+                        ? length[(i + 1) * width + j + 1] + 1
+                        : max(length[(i + 1) * width + j], length[i * width + j + 1])
+                }
+            }
+        }
+        var i = 0, j = 0
+        while i < m, j < n {
+            if a[ra.lowerBound + i] == b[rb.lowerBound + j] {
+                out.append((ra.lowerBound + i, rb.lowerBound + j))
+                i += 1
+                j += 1
+            } else if length[(i + 1) * width + j] >= length[i * width + j + 1] {
+                i += 1
             } else {
-                j -= 1
+                j += 1
             }
-        }
-        return prefix + mid.reversed() + suffix
-    }
-
-    static func extractWords(_ text: String) -> [String] {
-        let regex = try! NSRegularExpression(pattern: "\\S+")
-        let range = NSRange(text.startIndex..., in: text)
-        return regex.matches(in: text, range: range).map { match in
-            let r = Range(match.range, in: text)!
-            return String(text[r])
         }
     }
 
-    /// Wrap every word on this side that is not part of the LCS in open...close.
-    static func applyWordWrappers(to original: String, sideWords: [String], lcs: [String], open: String, close: String) -> String {
-        var isChanged = Array(repeating: false, count: sideWords.count)
-        var wi = 0
-        var ci = 0
-        while wi < sideWords.count {
-            if ci < lcs.count && sideWords[wi] == lcs[ci] {
-                wi += 1
-                ci += 1
-            } else {
-                isChanged[wi] = true
-                wi += 1
-            }
+    /// Elements that occur once in either range, as many as are in the same
+    /// order in both ("patience diff").
+    private static func anchors(_ a: [Int], _ ra: Range<Int>, _ b: [Int], _ rb: Range<Int>) -> [(Int, Int)] {
+        func onlyPlaces(_ s: [Int], _ range: Range<Int>) -> [Int: Int] {
+            var places: [Int: Int] = [:]
+            for i in range { places[s[i]] = places[s[i]] == nil ? i : -1 }
+            return places
+        }
+        let inA = onlyPlaces(a, ra), inB = onlyPlaces(b, rb)
+        let pairs = ra.compactMap { i -> (Int, Int)? in
+            guard inA[a[i]] == i, let j = inB[a[i]], j >= 0 else { return nil }
+            return (i, j)
         }
 
-        let regex = try! NSRegularExpression(pattern: "\\S+")
-        let range = NSRange(original.startIndex..., in: original)
-        let matches = regex.matches(in: original, range: range)
-
-        var result = ""
-        var lastEnd = original.startIndex
-        var wordIdx = 0
-
-        for match in matches {
-            let mRange = Range(match.range, in: original)!
-            result += original[lastEnd..<mRange.lowerBound]
-
-            let wordText = String(original[mRange])
-            if wordIdx < isChanged.count && isChanged[wordIdx] {
-                result += open + wordText + close
-            } else {
-                result += wordText
+        // The longest ascending run of the second numbers.
+        var ends: [Int] = []  // ends[k]: the pair that best ends a run of k + 1
+        var before = Array(repeating: -1, count: pairs.count)
+        for (p, pair) in pairs.enumerated() {
+            var low = 0, high = ends.count
+            while low < high {
+                let middle = (low + high) / 2
+                if pairs[ends[middle]].1 < pair.1 { low = middle + 1 } else { high = middle }
             }
-            lastEnd = mRange.upperBound
-            wordIdx += 1
+            if low > 0 { before[p] = ends[low - 1] }
+            if low == ends.count { ends.append(p) } else { ends[low] = p }
         }
-        result += original[lastEnd...]
-        return result
+        var run: [(Int, Int)] = []
+        var p = ends.last ?? -1
+        while p >= 0 {
+            run.append(pairs[p])
+            p = before[p]
+        }
+        return run.reversed()
     }
 
-    // MARK: - Atomization (math + code regions become single diff tokens)
+    // MARK: - Pages
 
-    struct Atom {
-        enum Kind {
-            case math
-            case inlineCode
-            case blockCode
+    /// Numbers for tokens, the same for the same token of either page.
+    private struct TokenIDs {
+        private struct Look: Hashable {
+            var styles: Int
+            var link: String
+            var block: String
         }
-        let kind: Kind
-        /// Original source of the region, including its delimiters/fences.
-        let content: String
+        private struct Key: Hashable {
+            var look: Int
+            var text: String
+        }
+        private var looks: [Look: Int] = [:]
+        private var tokens: [Key: Int] = [:]
+
+        mutating func look(styles: Int, link: String, block: String) -> Int {
+            let look = Look(styles: styles, link: link, block: block)
+            if let id = looks[look] { return id }
+            looks[look] = looks.count + 1
+            return looks.count
+        }
+
+        mutating func token(_ text: String, look: Int) -> Int {
+            let key = Key(look: look, text: text)
+            if let id = tokens[key] { return id }
+            tokens[key] = tokens.count
+            return tokens.count - 1
+        }
     }
 
-    struct Atomization {
-        /// Text with atomic regions replaced by unique whitespace-free placeholders.
-        let skeleton: String
-        let placeholders: [String: Atom]
+    private struct Token {
+        enum Mark {
+            case text                  // an element around it
+            case attribute(at: Int)    // a class attribute, to be put there
+            case classValue(at: Int)   // a class more, at the end of the value
+        }
+        var id: Int
+        var range: Range<Int>
+        var mark: Mark
+        /// The piece of text between two tags it is in.
+        var piece: Int
     }
 
-    /// Replace every math region, inline code span, and fenced code block with a
-    /// single atomic placeholder token so the word-level LCS treats the whole
-    /// region as one "word" and never injects markup inside it.
-    ///
-    /// The placeholder is derived from a hash of the region's content, NOT from
-    /// its ordinal position: the two sides are atomized independently, so a
-    /// position-based token would be identical for a changed formula on both
-    /// sides and the LCS would treat the change as common (no highlight).
-    /// Content-derived tokens match exactly when the regions are identical.
-    static func atomize(_ text: String, math: Bool = true) -> Atomization {
-        var scanner = MarkdownScanner(text)
-        let bytes = scanner.bytes
-        var skeleton: [UInt8] = []
-        var placeholders: [String: Atom] = [:]
-        var i = 0
+    private struct Page {
+        let bytes: [UInt8]
+        private(set) var tokens: [Token] = []
+        /// Tokens of a paragraph, heading, table cell, line of code, ...
+        private(set) var blocks: [Range<Int>] = []
 
-        func atomEnd() -> (Int, Atom.Kind)? {
-            switch bytes[i] {
-            case UInt8(ascii: "`"), UInt8(ascii: "~"):
-                // The newline after a closing fence stays in the skeleton, so
-                // that the placeholder remains its own word.
-                if let end = scanner.fencedBlockEnd(at: i) { return (end, .blockCode) }
-                guard bytes[i] == UInt8(ascii: "`") else { return nil }
-                return scanner.codeSpanEnd(at: i).map { ($0, .inlineCode) }
-            case UInt8(ascii: "$") where math:
-                return (scanner.displayMathEnd(at: i) ?? scanner.inlineMathEnd(at: i)).map { ($0, .math) }
-            case UInt8(ascii: "\\") where math:
-                return (scanner.delimitedEnd(at: i, open: "\\[", close: "\\]")
-                    ?? scanner.delimitedEnd(at: i, open: "\\(", close: "\\)")).map { ($0, .math) }
-            default:
-                return nil
+        private let comparingFormat: Bool
+        private let math: Bool
+        private var piece = 0
+        private var blockStart = 0
+
+        // What the current position is in.
+        private var styleDepth = [Int](repeating: 0, count: 9)
+        private var link = ""
+        private var inBacklink = false
+        private var containers: [(name: String, look: String)] = []
+        private var containerDepth: [String: Int] = [:]
+        private var look: Int?  // nil: to be looked up
+        private var atLineStart = false
+
+        private static let styles: [String: Int] = [
+            "em": 0, "i": 0, "strong": 1, "b": 1, "del": 2, "s": 2, "strike": 2, "ins": 3, "u": 3,
+            "code": 4, "tt": 4, "sub": 5, "sup": 6, "kbd": 7, "mark": 8,
+        ]
+        private static let otherInline: Set<String> = ["a", "span", "abbr", "img", "input"]
+        private static let containerNames: Set<String> = [
+            "h1", "h2", "h3", "h4", "h5", "h6", "pre", "ul", "ol", "li", "blockquote", "td", "th", "dt", "dd", "summary",
+        ]
+        /// Their content is not HTML, or not text. Only with "Allow unsafe HTML".
+        private static let opaque: Set<String> = [
+            "script", "style", "textarea", "title", "noscript", "iframe", "svg", "math", "select", "template",
+        ]
+
+        init(_ html: String, ids: inout TokenIDs, comparingFormat: Bool, math: Bool) {
+            bytes = Array(html.utf8)
+            self.comparingFormat = comparingFormat
+            self.math = math
+
+            var i = 0
+            while i < bytes.count {
+                if startsTag(at: i) {
+                    guard let end = readTag(at: i, ids: &ids) else { break }  // the rest is no page
+                    piece += 1
+                    i = end
+                } else {
+                    var end = i + 1
+                    while end < bytes.count, !startsTag(at: end) { end += 1 }
+                    readText(i..<end, ids: &ids)
+                    i = end
+                }
+            }
+            endBlock()
+        }
+
+        private mutating func endBlock() {
+            if blockStart < tokens.count { blocks.append(blockStart..<tokens.count) }
+            blockStart = tokens.count
+        }
+
+        private mutating func add(_ text: String, _ range: Range<Int>, _ mark: Token.Mark, ids: inout TokenIDs) {
+            // Numbers and targets of these links back from a footnote change
+            // with every footnote before them.
+            if inBacklink { return }
+            if look == nil {
+                look = !comparingFormat ? 0 : ids.look(
+                    styles: styleDepth.enumerated().reduce(0) { $1.element > 0 ? $0 | 1 << $1.offset : $0 },
+                    link: link, block: containers.last?.look ?? "")
+            }
+            tokens.append(Token(id: ids.token(text, look: look!), range: range, mark: mark, piece: piece))
+        }
+
+        private func string(_ range: Range<Int>) -> String { String(decoding: bytes[range], as: UTF8.self) }
+
+        // MARK: Tags
+
+        private static func isLetter(_ b: UInt8) -> Bool { (0x61...0x7A).contains(b | 0x20) }
+
+        private func startsTag(at i: Int) -> Bool {
+            guard bytes[i] == UInt8(ascii: "<"), i + 1 < bytes.count else { return false }
+            let next = bytes[i + 1]
+            return Self.isLetter(next) || next == UInt8(ascii: "/") || next == UInt8(ascii: "!")
+        }
+
+        private func find(_ needle: String, from start: Int) -> Int? {
+            let needle = Array(needle.utf8)
+            var i = start
+            while i + needle.count <= bytes.count {
+                if zip(bytes[i...], needle).allSatisfy({ b, n in
+                    b == n || ((0x41...0x5A).contains(b) && b | 0x20 == n)
+                }) { return i }
+                i += 1
+            }
+            return nil
+        }
+
+        /// Takes in the tag at `start`, and returns where to go on. nil if it
+        /// does not end.
+        private mutating func readTag(at start: Int, ids: inout TokenIDs) -> Int? {
+            if bytes[start...].starts(with: "<!--".utf8) { return find("-->", from: start + 4).map { $0 + 3 } }
+
+            var end = start + 1, quote: UInt8?
+            while end < bytes.count, quote != nil || bytes[end] != UInt8(ascii: ">") {
+                let b = bytes[end]
+                if quote == b { quote = nil }
+                else if quote == nil, b == UInt8(ascii: "\"") || b == UInt8(ascii: "'") { quote = b }
+                end += 1
+            }
+            guard end < bytes.count else { return nil }
+            end += 1
+
+            let isClosing = bytes[start + 1] == UInt8(ascii: "/")
+            let nameStart = start + (isClosing ? 2 : 1)
+            var nameEnd = nameStart
+            while Self.isLetter(bytes[nameEnd]) || (0x30...0x39).contains(bytes[nameEnd]) { nameEnd += 1 }
+            let name = string(nameStart..<nameEnd).lowercased()
+
+            if !isClosing, Self.opaque.contains(name) {
+                return find("</\(name)", from: end)
+            }
+            if !isClosing, let formulaEnd = readFormula(tag: start..<end, name: name, ids: &ids) {
+                return formulaEnd
+            }
+
+            if let style = Self.styles[name] {
+                if !isClosing { styleDepth[style] += 1 } else if styleDepth[style] > 0 { styleDepth[style] -= 1 }
+                look = nil
+            } else if name == "a" {
+                let tag = string(start..<end)
+                link = isClosing ? "" : tag
+                inBacklink = !isClosing && tag.contains("class=\"footnote-backref\"")
+                look = nil
+            } else if name == "img" || name == "input" || name == "hr" {
+                if name == "hr" { endBlock() }
+                add(string(start..<end), start..<end, .attribute(at: nameEnd), ids: &ids)
+                if name == "hr" { endBlock() }
+            } else if !Self.otherInline.contains(name) {
+                endBlock()
+                if Self.containerNames.contains(name) { enterOrLeave(name, isClosing: isClosing) }
+            }
+            if name == "pre" || name == "code" { atLineStart = true }
+            return end
+        }
+
+        private mutating func enterOrLeave(_ name: String, isClosing: Bool) {
+            look = nil
+            if !isClosing {
+                // Bullets and numbers look different.
+                containers.append((name, name == "li" ? "li in \(containers.last?.name ?? "")" : name))
+                containerDepth[name, default: 0] += 1
+            } else if containerDepth[name, default: 0] > 0 {
+                while let last = containers.popLast() {
+                    containerDepth[last.name]! -= 1
+                    if last.name == name { break }
+                }
             }
         }
 
-        while i < bytes.count {
-            if let (end, kind) = atomEnd() {
-                let content = String(decoding: bytes[i..<end], as: UTF8.self)
-                let ph = "\u{0001}M\(fnv1aHash(content))\u{0001}"
-                placeholders[ph] = Atom(kind: kind, content: content)
-                skeleton += Array(ph.utf8)
-                i = end
-                continue
-            }
-            var next = i + 1
-            if scanner.isEscape(at: i) {
-                next = i + 2
-            } else if bytes[i] == UInt8(ascii: "`") {
-                next = scanner.backtickRunEnd(at: i)
-            }
-            skeleton += bytes[i..<next]
-            i = next
+        /// The formulas MarkdownRenderer marks are typeset from their text, so
+        /// nothing may be put into them.
+        private mutating func readFormula(tag: Range<Int>, name: String, ids: inout TokenIDs) -> Int? {
+            let isInline = name == "span"
+            guard isInline || name == "div",
+                  bytes[tag].elementsEqual((isInline ? "<span class=\"math-inline\">" : "<div class=\"math-display\">").utf8)
+            else { return nil }
+            var end = tag.upperBound
+            while end < bytes.count, bytes[end] != UInt8(ascii: "<") { end += 1 }
+            let closing = isInline ? "</span>" : "</div>"
+            guard bytes[end...].starts(with: closing.utf8) else { return nil }
+            if !isInline { endBlock() }
+            add(string(tag.lowerBound..<end), tag.lowerBound..<end, .classValue(at: tag.upperBound - 2), ids: &ids)
+            if !isInline { endBlock() }
+            return end + closing.utf8.count
         }
 
-        return Atomization(skeleton: String(decoding: skeleton, as: UTF8.self), placeholders: placeholders)
-    }
+        // MARK: Text
 
-    /// Deterministic 64-bit FNV-1a (String.hashValue is randomized per process).
-    private static func fnv1aHash(_ s: String) -> UInt64 {
-        var hash: UInt64 = 0xcbf29ce484222325
-        for byte in s.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x100000001b3
-        }
-        return hash
-    }
+        private static func isSpace(_ b: UInt8) -> Bool { b == 0x20 || (0x09...0x0D).contains(b) }
 
-    /// Insert \color{...} right after the opening math delimiter so the whole
-    /// formula renders in the diff ink color while the LaTeX stays valid.
-    static func insertColorIntoMath(_ fullMath: String, color: String) -> String {
-        if fullMath.hasPrefix("$$") && fullMath.hasSuffix("$$") && fullMath.count > 4 {
-            let inner = String(fullMath.dropFirst(2).dropLast(2))
-            return "$$\\color{" + color + "}" + inner + "$$"
-        }
-        if fullMath.hasPrefix("$") && fullMath.hasSuffix("$") && fullMath.count > 2 && !fullMath.hasPrefix("$$") {
-            let inner = String(fullMath.dropFirst().dropLast())
-            return "$\\color{" + color + "}" + inner + "$"
-        }
-        if fullMath.hasPrefix("\\[") && fullMath.hasSuffix("\\]") && fullMath.count > 4 {
-            let inner = String(fullMath.dropFirst(2).dropLast(2))
-            return "\\[\\color{" + color + "}" + inner + "\\]"
-        }
-        if fullMath.hasPrefix("\\(") && fullMath.hasSuffix("\\)") && fullMath.count > 4 {
-            let inner = String(fullMath.dropFirst(2).dropLast(2))
-            return "\\(\\color{" + color + "}" + inner + "\\)"
-        }
-        return fullMath
-    }
+        private mutating func readText(_ range: Range<Int>, ids: inout TokenIDs) {
+            let isPre = containerDepth["pre", default: 0] > 0
+            let hasTeX = math && !isPre && styleDepth[4] == 0
+            var noEnd: Set<UInt8> = []  // of "\)" and "\]", those not to be found any more
+            var i = range.lowerBound
+            var indent = i
 
-    /// Replace placeholders in the wrapped skeleton with their original source.
-    ///
-    /// A placeholder that was wrapped (i.e. the region differs between sides)
-    /// is re-emitted according to its kind (see the type comment). Plain string
-    /// replacement is used throughout: an earlier implementation passed the
-    /// original source as an NSRegularExpression replacement template, which
-    /// silently stripped LaTeX backslashes ("\\color" became "color").
-    private static func restoreAtoms(in wrapped: String, placeholders: [String: Atom], removedSide: Bool) -> String {
-        guard !placeholders.isEmpty else { return wrapped }
+            while i < range.upperBound {
+                if Self.isSpace(bytes[i]) {
+                    if isPre, bytes[i] == UInt8(ascii: "\n") {
+                        endBlock()
+                        atLineStart = true
+                        indent = i + 1
+                    }
+                    i += 1
+                    continue
+                }
 
-        let cls = removedSide ? "diff-removed" : "diff-added"
-        let color = removedSide ? "red" : "green"
-        let openTag = removedSide ? "<del class=\"diff-removed\">" : "<ins class=\"diff-added\">"
-        let closeTag = removedSide ? "</del>" : "</ins>"
-
-        func wrappedReplacement(_ atom: Atom) -> String {
-            switch atom.kind {
-            case .math:
-                return "<span class=\"\(cls)\">" + insertColorIntoMath(atom.content, color: color) + "</span>"
-            case .inlineCode:
-                return "<span class=\"\(cls)\">" + atom.content + "</span>"
-            case .blockCode:
-                // Blank lines end the <div> HTML block before the fence starts,
-                // so cmark still renders the fence as a normal code block while
-                // the div supplies the whole-block tint.
-                let block = atom.content.trimmingCharacters(in: .newlines)
-                return "\n<div class=\"\(cls)\">\n\n" + block + "\n\n</div>\n"
+                // In code and text files the indentation belongs to a line.
+                let start = isPre && atLineStart && comparingFormat ? indent : i
+                atLineStart = false
+                while i < range.upperBound, !Self.isSpace(bytes[i]) {
+                    // math.js looks for \(...\) and \[...\] in the text.
+                    if hasTeX, bytes[i] == UInt8(ascii: "\\"), i + 1 < range.upperBound,
+                       bytes[i + 1] == UInt8(ascii: "(") || bytes[i + 1] == UInt8(ascii: "[") {
+                        let close = bytes[i + 1] == UInt8(ascii: "(") ? UInt8(ascii: ")") : UInt8(ascii: "]")
+                        if !noEnd.contains(close) {
+                            var j = i + 2
+                            while j + 1 < range.upperBound, bytes[j] != UInt8(ascii: "\\") || bytes[j + 1] != close { j += 1 }
+                            if j + 1 < range.upperBound {
+                                i = j + 2
+                                continue
+                            }
+                            noEnd.insert(close)
+                        }
+                    }
+                    i += 1
+                }
+                add(string(start..<i), start..<i, .text, ids: &ids)
             }
         }
 
-        // Single left-to-right pass. Each placeholder token (\u{0001}M<hash>\u{0001})
-        // is a unique, non-overlapping word; we substitute it in one scan instead of
-        // running replacingOccurrences once per placeholder over the whole document,
-        // which was O(placeholders * length) and dominated the comparison render.
-        // A changed atom appears wrapped as <del/ins ...>TOKEN</del/ins>; an unchanged
-        // one appears bare. The optional surrounding tags are captured so a wrapped
-        // atom is re-emitted as kind-specific markup and a bare one as clean content.
-        let escapedOpen = NSRegularExpression.escapedPattern(for: openTag)
-        let escapedClose = NSRegularExpression.escapedPattern(for: closeTag)
-        let pattern = "(\(escapedOpen))?(\u{0001}M[0-9]+\u{0001})(\(escapedClose))?"
+        // MARK: Marking
 
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return wrapped }
-
-        let ns = wrapped as NSString
-        var out = ""
-        var last = 0
-        for m in re.matches(in: wrapped, range: NSRange(location: 0, length: ns.length)) {
-            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
-            last = m.range.location + m.range.length
-
-            let token = ns.substring(with: m.range(at: 2))
-            let hasOpen = m.range(at: 1).location != NSNotFound
-            let hasClose = m.range(at: 3).location != NSNotFound
-
-            guard let atom = placeholders[token] else {
-                out += ns.substring(with: m.range)  // unknown token: leave verbatim
-                continue
+        func marked(_ changed: [Bool], tag: String, cssClass: String) -> String {
+            var out: [UInt8] = []
+            out.reserveCapacity(bytes.count + bytes.count / 4)
+            var copied = 0
+            func copy(to end: Int) {
+                out += bytes[copied..<end]
+                copied = end
             }
-            if hasOpen && hasClose {
-                out += wrappedReplacement(atom)
-            } else {
-                // Bare (unchanged) token. Preserve any stray half-wrap defensively.
-                if hasOpen { out += openTag }
-                out += atom.content
-                if hasClose { out += closeTag }
+
+            var t = 0
+            while t < tokens.count {
+                guard changed[t] else { t += 1; continue }
+                switch tokens[t].mark {
+                case .attribute(let place):
+                    copy(to: place)
+                    out += " class=\"\(cssClass)\"".utf8
+                case .classValue(let place):
+                    copy(to: place)
+                    out += " \(cssClass)".utf8
+                case .text:
+                    // One mark for words in a row, with the spaces between them.
+                    copy(to: tokens[t].range.lowerBound)
+                    let piece = tokens[t].piece
+                    while t + 1 < tokens.count, changed[t + 1], tokens[t + 1].piece == piece { t += 1 }
+                    out += "<\(tag) class=\"\(cssClass)\">".utf8
+                    copy(to: tokens[t].range.upperBound)
+                    out += "</\(tag)>".utf8
+                }
+                t += 1
             }
+            copy(to: bytes.count)
+            return String(decoding: out, as: UTF8.self)
         }
-        out += ns.substring(from: last)
-        return out
     }
 }

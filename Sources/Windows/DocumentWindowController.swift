@@ -734,10 +734,8 @@ final class DocumentWindowController: NSWindowController {
         await loadComparisonContent(left: left, right: right, showBanner: true)
     }
 
-    /// Shared helper: given two source texts (already the versions to compare), labels,
-    /// and per-side file types, run the line/word diff annotation, render both sides
-    /// (preserving structure via injected <del>/<ins> in the Markdown source), build
-    /// the comparison HTML, and return it plus a stats string for logging if desired.
+    /// The page for two texts side by side. `rightURL` is the file on the right,
+    /// if it is not another version of this one.
     private func buildComparisonHTML(
         leftText: String,
         rightText: String,
@@ -746,27 +744,25 @@ final class DocumentWindowController: NSWindowController {
         leftFileType: MarkdownDocument.FileType,
         rightFileType: MarkdownDocument.FileType,
         rightURL: URL? = nil
-    ) async -> (html: String, stats: String) {
-        // Respect the user's sanitizer setting; the injected diff markup
-        // (del/ins/span/div with class) survives the GitHub-style allowlist.
-        // Both sides must qualify: they share a page.
+    ) async -> String {
+        // Both sides must qualify for unsafe HTML: they share a page.
         let allowUnsafe = [markdownDocument.fileURL, rightURL].compactMap { $0?.deletingLastPathComponent() }
             .allSatisfy { SettingsStore.shared.allowsUnsafeHTML(in: $0) }
         let math = typesetsMath
 
-        // The diff annotation and the two cmark renders are CPU-bound and don't
-        // touch the UI, so do them off the main actor (the await below hops off).
+        // Off the main actor.
         let (leftBody, rightBody, stats) = await Self.renderComparisonBodies(
             leftText: leftText,
             rightText: rightText,
             leftFileType: leftFileType,
             rightFileType: rightFileType,
+            leftDirectory: markdownDocument.directoryURL,
+            rightDirectory: rightURL?.deletingLastPathComponent(),
             allowUnsafeHTML: allowUnsafe,
             math: math
         )
 
-        // Cheap final assembly stays on the main actor (reads settings + zoom).
-        let html = HTMLTemplate.buildComparison(
+        return HTMLTemplate.buildComparison(
             leftBody: leftBody,
             rightBody: rightBody,
             leftLabel: leftLabel,
@@ -777,39 +773,43 @@ final class DocumentWindowController: NSWindowController {
             math: math,
             remoteImages: webViewController?.allowsRemoteImages(comparedWith: rightURL) ?? false
         )
-        return (html, stats)
     }
 
-    /// Off-main worker: line/word diff annotation plus both side renders. The two
-    /// renders are independent CPU work, so each runs in its own detached task and
-    /// they proceed concurrently.
+    /// Renders both sides, each in a task of its own, and marks the differences.
+    /// `rightDirectory` is nil if both are versions of one file; its images are
+    /// then those there are now.
     nonisolated private static func renderComparisonBodies(
         leftText: String,
         rightText: String,
         leftFileType: MarkdownDocument.FileType,
         rightFileType: MarkdownDocument.FileType,
+        leftDirectory: URL,
+        rightDirectory: URL?,
         allowUnsafeHTML: Bool,
         math: Bool
     ) async -> (leftBody: String, rightBody: String, stats: String) {
-        let leftLines = leftText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let rightLines = rightText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let (lAnn, rAnn) = DiffAnnotator.annotatedLines(leftLines: leftLines, rightLines: rightLines)
+        async let leftRender = MarkdownRenderer.render(
+            text: leftText, fileType: leftFileType, allowUnsafeHTML: allowUnsafeHTML, math: math)
+        async let rightRender = MarkdownRenderer.render(
+            text: rightText, fileType: rightFileType, allowUnsafeHTML: allowUnsafeHTML, math: math)
+        let marked = DiffAnnotator.compare(
+            left: await leftRender, right: await rightRender,
+            comparingFormat: leftFileType == rightFileType, math: math)
 
-        let (leftDiffed, rightDiffed) = DiffAnnotator.diffedMarkdownSourcesWordByWord(
-            leftText: leftText, rightText: rightText, math: math)
-
-        let leftRender = Task.detached {
-            MarkdownRenderer.render(text: leftDiffed, fileType: leftFileType, allowUnsafeHTML: allowUnsafeHTML, math: math)
+        // Only now, so that the same image in two folders is no difference.
+        let leftBody = LocalImageRewriter.rewriteLocalImageSources(in: marked.left, baseDir: leftDirectory)
+        var rightBody = marked.right
+        if let rightDirectory {
+            rightBody = LocalImageRewriter.rewriteLocalImageSources(
+                in: rightBody, baseDir: rightDirectory, document: .compared)
+            rightBody = LocalImageRewriter.rewriteRelativeLinks(in: rightBody, baseDir: rightDirectory)
+        } else {
+            rightBody = LocalImageRewriter.rewriteLocalImageSources(in: rightBody, baseDir: leftDirectory)
         }
-        let rightRender = Task.detached {
-            MarkdownRenderer.render(text: rightDiffed, fileType: rightFileType, allowUnsafeHTML: allowUnsafeHTML, math: math)
-        }
-        let leftBody = await leftRender.value
-        let rightBody = await rightRender.value
 
-        let removedCount = lAnn.filter { $0.1 }.count
-        let addedCount = rAnn.filter { $0.1 }.count
-        let stats = (removedCount == 0 && addedCount == 0) ? "identical" : "\(removedCount) removed, \(addedCount) added (source lines)"
+        let (removed, added) = DiffAnnotator.changedLines(left: leftText, right: rightText)
+        var stats = removed + added == 0 ? "identical" : "\(removed) removed, \(added) added (source lines)"
+        if removed + added > 0, !marked.hasMarks { stats += ", no visible difference" }
         return (leftBody, rightBody, stats)
     }
 
@@ -825,7 +825,7 @@ final class DocumentWindowController: NSWindowController {
             let leftLabel = "\(left.shortSha) — \(left.subject)"
             let rightLabel = right.isWorkingTree ? "Working tree (current on disk)" : "\(right.shortSha) — \(right.subject)"
 
-            let (html, _) = await buildComparisonHTML(
+            let html = await buildComparisonHTML(
                 leftText: leftText,
                 rightText: rightText,
                 leftLabel: leftLabel,
@@ -875,7 +875,7 @@ final class DocumentWindowController: NSWindowController {
         rightFileType: MarkdownDocument.FileType,
         rightURL: URL
     ) async {
-        let (html, _) = await buildComparisonHTML(
+        let html = await buildComparisonHTML(
             leftText: leftText,
             rightText: rightText,
             leftLabel: leftLabel,
@@ -986,7 +986,7 @@ final class DocumentWindowController: NSWindowController {
 
                 guard let rText = rightText else { return }
 
-                let (html, _) = await self.buildComparisonHTML(
+                let html = await self.buildComparisonHTML(
                     leftText: leftText,
                     rightText: rText,
                     leftLabel: state.leftLabel,

@@ -1,8 +1,8 @@
 import Foundation
 
 /// Finds the code and math regions of Markdown source before cmark sees it.
-/// Used to protect math (MarkdownRenderer) and to keep diff markup out of both
-/// (DiffAnnotator). Offsets are into `bytes`, the UTF-8 of the source.
+/// Used to protect math (MarkdownRenderer). Offsets are into `bytes`, the UTF-8
+/// of the source.
 ///
 /// A region must not run past the block it starts in. cmark ends a code span at
 /// the end of its paragraph or list item; a scanner that goes on looking pairs
@@ -26,9 +26,9 @@ struct MarkdownScanner {
         var isQuoted = false    // starts with ">"
         var isTableRow = false  // starts with "|", after any list or quote marker
     }
-    /// By closing delimiter: there is none before this offset. Without it, a
-    /// text of "\( \( \( ..." is searched to its end from every "\(".
-    private var noCloseBefore: [[UInt8]: Int] = [:]
+    /// There is no closing "$$" before this offset. Without it, a text full of
+    /// "$$" is searched to its end from every one of them.
+    private var noCloseBefore = 0
     /// Offset of each "{" to that of its "}" in the same block.
     private var braces: [Int: Int] = [:]
 
@@ -74,21 +74,15 @@ struct MarkdownScanner {
         return nil
     }
 
-    /// End of the $$...$$ at `i`.
+    /// End of the $$...$$ at `i`. It holds no blank line (LaTeX allows none, and
+    /// one would end the HTML block that protects the math) and no code span.
     mutating func displayMathEnd(at i: Int) -> Int? {
-        delimitedEnd(at: i, open: "$$", close: "$$")
-    }
-
-    /// End of the region at `i` that starts with `open` and runs to `close`. It
-    /// holds no blank line (LaTeX allows none, and one would end the HTML block
-    /// that protects the math) and no code span.
-    mutating func delimitedEnd(at i: Int, open: StaticString, close: StaticString) -> Int? {
-        let open = Array("\(open)".utf8), close = Array("\(close)".utf8)
-        guard has(open, at: i), i >= noCloseBefore[close, default: 0] else { return nil }
+        let delimiter = [Self.dollar, Self.dollar]
+        guard has(delimiter, at: i), i >= noCloseBefore else { return nil }
         let limit = Self.first(in: blankLines, after: i) ?? bytes.count
-        var j = i + open.count
+        var j = i + delimiter.count
         while j < limit {
-            if has(close, at: j) { return j + close.count }
+            if has(delimiter, at: j) { return j + delimiter.count }
             if bytes[j] == Self.backtick {
                 if codeSpanEnd(at: j) != nil { break }
                 j = backtickRunEnd(at: j)
@@ -96,7 +90,7 @@ struct MarkdownScanner {
                 j += 1
             }
         }
-        noCloseBefore[close] = j
+        noCloseBefore = j
         return nil
     }
 
@@ -130,7 +124,7 @@ struct MarkdownScanner {
             case UInt8(ascii: "|") where line.isTableRow:
                 return nil  // the end of the table cell
             case UInt8(ascii: "<") where j + 1 < bytes.count && bytes[j + 1] == UInt8(ascii: "/"):
-                return nil  // an HTML tag, such as those DiffAnnotator adds
+                return nil  // the end of an HTML element around the "$"
             case Self.backtick:
                 if codeSpanEnd(at: j) != nil { return nil }
                 j = backtickRunEnd(at: j)

@@ -33,17 +33,15 @@ enum HTMLSanitizer {
         // class allowed on block/inline containers (e.g. math-display, mermaid)
         "div":     ["class", "id"],
         "span":    ["class", "id"],
-        // class needed for the comparison view's diff-removed/diff-added markers
-        "del":     ["class"],
-        "ins":     ["class"],
         // Only the values cmark itself writes; see allowedToken.
         "code":    ["class"],
         "section": ["class"],
         "sup":     ["class"],
     ]
 
-    /// class and id values for the tags where only cmark's own are wanted:
-    /// the language of a fenced code block, and the two ends of a footnote.
+    /// class and id values for the tags where not all are wanted. Mostly only
+    /// cmark's own: the language of a fenced code block, and the two ends of a
+    /// footnote.
     /// nil means the pair is not restricted.
     private static func allowedToken(tag: String, key: String) -> ((Substring) -> Bool)? {
         switch (tag, key) {
@@ -51,6 +49,8 @@ enum HTMLSanitizer {
         case ("section", "class"): return { $0 == "footnotes" }
         case ("sup", "class"):     return { $0 == "footnote-ref" }
         case ("a", "class"):       return { $0 == "footnote-backref" }
+        // Those of the comparison view: a document must not mark differences.
+        case ("div", "class"), ("span", "class"): return { !$0.hasPrefix("diff-") }
         case ("li", "id"):         return { $0.hasPrefix("fn-") }
         default:                   return nil
         }

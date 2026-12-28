@@ -34,10 +34,10 @@ body {
     --color-table-border:       #d0d7de;
     --color-table-header-bg:    #f6f8fa;
 
-    --diff-removed-fg: #d73a49;
-    --diff-removed-bg: #ffeef0;
-    --diff-added-fg:   #28a745;
-    --diff-added-bg:   #e6ffed;
+    --diff-removed-fg: #b31d28;
+    --diff-removed-bg: #ffcccc;
+    --diff-added-fg:   #176f2c;
+    --diff-added-bg:   #ccffcc;
   }
 }
 
@@ -57,10 +57,10 @@ body {
     --color-table-border:       #3d444d;
     --color-table-header-bg:    #161b22;
 
-    --diff-removed-fg: #f85149;
-    --diff-removed-bg: #490202;
-    --diff-added-fg:   #3fb950;
-    --diff-added-bg:   #0c2d0c;
+    --diff-removed-fg: #ffa198;
+    --diff-removed-bg: #5a1216;
+    --diff-added-fg:   #7ee787;
+    --diff-added-bg:   #124620;
   }
 }
 
@@ -87,20 +87,28 @@ strong      { font-weight: 600; }
 del, s      { text-decoration: line-through; }
 ins, u      { text-decoration: underline; }
 
-del.diff-removed,
-ins.diff-added {
+/* What differs, in a comparison (DiffAnnotator). On <del> and <ins> around text,
+   and on formulas, diagrams, images, checkboxes and rules themselves. */
+.diff-removed { --diff-fg: var(--diff-removed-fg); --diff-bg: var(--diff-removed-bg); }
+.diff-added   { --diff-fg: var(--diff-added-fg);   --diff-bg: var(--diff-added-bg); }
+.diff-removed, .diff-added {
+  color: var(--diff-fg);
+  background-color: var(--diff-bg);
+  border-radius: 3px;
+}
+del.diff-removed, ins.diff-added {
+  text-decoration: none;
   padding: 1px 2px;
-  border-radius: 2px;
-  /* keep inline so word-by-word diffs flow naturally inside paragraphs, lists, headings etc. */
 }
-del.diff-removed {
-  background-color: var(--diff-removed-bg);
-  color: var(--diff-removed-fg);
-}
-ins.diff-added {
-  background-color: var(--diff-added-bg);
-  color: var(--diff-added-fg);
-}
+.math-inline.diff-removed, .math-inline.diff-added { padding: 1px 3px; }
+img.diff-removed, img.diff-added,
+input.diff-removed, input.diff-added { outline: 3px solid var(--diff-fg); outline-offset: 1px; }
+hr.diff-removed, hr.diff-added { border-top-color: var(--diff-fg); }
+/* In code the syntax keeps its colors, and highlight.js has only light ones. No
+   padding: the columns must stay in line. */
+pre .diff-removed, pre .diff-added { padding: 0; }
+.hljs .diff-removed { color: inherit; background-color: #ffcccc; }
+.hljs .diff-added   { color: inherit; background-color: #b8f5b8; }
 kbd         { font-family: var(--code-font, monospace); font-size: 0.85em;
               border: 1px solid var(--color-border-default);
               border-radius: 3px; padding: 2px 5px;
