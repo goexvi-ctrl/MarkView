@@ -22,6 +22,8 @@
 		5F002023000000000000BBBB /* RecentDocumentsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001023000000000000BBBB /* RecentDocumentsStore.swift */; };
 		5F002024000000000000BBBB /* GitClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001024000000000000BBBB /* GitClient.swift */; };
 		5F002030000000000000BBBB /* MarkdownRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001030000000000000BBBB /* MarkdownRenderer.swift */; };
+		5FPGBR01000000000000DDDD /* PageBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPGBR00000000000000DDDD /* PageBridge.swift */; };
+		5FPGBR02000000000000DDDD /* PageBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPGBR00000000000000DDDD /* PageBridge.swift */; };
 		5F002031000000000000BBBB /* HeadingSlugger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001031000000000000BBBB /* HeadingSlugger.swift */; };
 		5F002032000000000000BBBB /* HTMLTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001032000000000000BBBB /* HTMLTemplate.swift */; };
 		5F002033000000000000BBBB /* AssetSchemeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001033000000000000BBBB /* AssetSchemeHandler.swift */; };
@@ -113,6 +115,7 @@
 		5F001023000000000000BBBB /* RecentDocumentsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentDocumentsStore.swift; sourceTree = "<group>"; };
 		5F001024000000000000BBBB /* GitClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitClient.swift; sourceTree = "<group>"; };
 		5F001030000000000000BBBB /* MarkdownRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownRenderer.swift; sourceTree = "<group>"; };
+		5FPGBR00000000000000DDDD /* PageBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageBridge.swift; sourceTree = "<group>"; };
 		5F001031000000000000BBBB /* HeadingSlugger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeadingSlugger.swift; sourceTree = "<group>"; };
 		5F001032000000000000BBBB /* HTMLTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLTemplate.swift; sourceTree = "<group>"; };
 		5F001033000000000000BBBB /* AssetSchemeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetSchemeHandler.swift; sourceTree = "<group>"; };
@@ -258,6 +261,7 @@
 			children = (
 				5F001030000000000000BBBB /* MarkdownRenderer.swift */,
 				5F001031000000000000BBBB /* HeadingSlugger.swift */,
+				5FPGBR00000000000000DDDD /* PageBridge.swift */,
 				5F001032000000000000BBBB /* HTMLTemplate.swift */,
 				5F001033000000000000BBBB /* AssetSchemeHandler.swift */,
 				5F001034000000000000BBBB /* LinkClassifier.swift */,
@@ -516,6 +520,7 @@
 				5F002024000000000000BBBB /* GitClient.swift in Sources */,
 				5F002030000000000000BBBB /* MarkdownRenderer.swift in Sources */,
 				5F002031000000000000BBBB /* HeadingSlugger.swift in Sources */,
+				5FPGBR01000000000000DDDD /* PageBridge.swift in Sources */,
 				5F002032000000000000BBBB /* HTMLTemplate.swift in Sources */,
 				5F002033000000000000BBBB /* AssetSchemeHandler.swift in Sources */,
 				5F002034000000000000BBBB /* LinkClassifier.swift in Sources */,
@@ -553,6 +558,7 @@
 				5FPADB21000000000000CCCC /* FileWatcher.swift in Sources */,
 				5FPADB08000000000000CCCC /* MarkdownRenderer.swift in Sources */,
 				5FPADB09000000000000CCCC /* HeadingSlugger.swift in Sources */,
+				5FPGBR02000000000000DDDD /* PageBridge.swift in Sources */,
 				5FPADB10000000000000CCCC /* HTMLTemplate.swift in Sources */,
 				5FPADB11000000000000CCCC /* AssetSchemeHandler.swift in Sources */,
 				5FPADB12000000000000CCCC /* LinkClassifier.swift in Sources */,

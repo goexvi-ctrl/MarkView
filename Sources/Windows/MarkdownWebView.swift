@@ -17,8 +17,9 @@ final class MarkdownWebViewController: NSViewController {
     // Exposed so WebViewCoordinator and DocumentWindowController can read it
     var document: MarkdownDocument
     private(set) var currentZoom: Double
-    // Nonce regenerated on each load; coordinator validates incoming bridge messages
-    private(set) var nonce: String = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    // The coordinator validates incoming bridge messages against the page's nonce.
+    private var page = PageLoad()
+    var nonce: String { page.nonce }
     // Cache for live-reload scroll restore (written by bridge, read by DWC)
     var lastScrollY: Double = 0
     private var appearanceCancellable: AnyCancellable?
@@ -239,10 +240,10 @@ final class MarkdownWebViewController: NSViewController {
         let doc      = document
         let zoom     = currentZoom
         let settings = SettingsStore.shared
-        let newNonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-        nonce = newNonce
-
         let isUpdate = hasInitialContentLoaded
+        page.begin(updatingInPlace: isUpdate)
+        let nonce      = page.nonce
+        let generation = page.generation
         imageHandler.documentDirectory = doc.fileURL.deletingLastPathComponent()
 
         // Effective source for this render (may be a git historical snapshot).
@@ -255,10 +256,10 @@ final class MarkdownWebViewController: NSViewController {
                 let rendered = MarkdownRenderer.render(text: sourceText, fileType: doc.fileType)
                 let body = Self.rewriteLocalImageSources(in: rendered, baseDir: baseDir)
                 await MainActor.run { [weak self] in
-                    guard let self, self.nonce == newNonce else { return }
+                    guard let self, self.page.generation == generation else { return }
                     if DebugFlags.dumpHTML {
                         self.debugDumpHTML(
-                            fullHTML: isUpdate ? nil : HTMLTemplate.build(body: body, settings: settings, zoomFactor: zoom, nonce: newNonce),
+                            fullHTML: isUpdate ? nil : HTMLTemplate.build(body: body, settings: settings, zoomFactor: zoom, nonce: nonce),
                             bodyFragment: body,
                             sourceURL: doc.fileURL
                         )
@@ -269,13 +270,13 @@ final class MarkdownWebViewController: NSViewController {
                         let escaped = body.jsEscaped()
                         let js = "replaceDocumentContent(\"\(escaped)\")"
                         self.webView.evaluateJavaScript(js) { _, _ in
-                            if let y = restoreScrollY { self.coordinator.pendingScrollRestore = y }
+                            if let y = restoreScrollY { self.restoreScroll(y) }
                             self.reapplyFindIfActive()
                         }
                     } else {
                         let html = HTMLTemplate.build(
                             body: body, settings: settings,
-                            zoomFactor: zoom, nonce: newNonce
+                            zoomFactor: zoom, nonce: nonce
                         )
                         if let y = restoreScrollY { self.coordinator.pendingScrollRestore = y }
                         // Use the *directory* containing the .md as baseURL (not the .md file itself).
@@ -296,7 +297,7 @@ final class MarkdownWebViewController: NSViewController {
             let body = Self.rewriteLocalImageSources(in: rendered, baseDir: baseDir)
             if DebugFlags.dumpHTML {
                 self.debugDumpHTML(
-                    fullHTML: isUpdate ? nil : HTMLTemplate.build(body: body, settings: settings, zoomFactor: zoom, nonce: newNonce),
+                    fullHTML: isUpdate ? nil : HTMLTemplate.build(body: body, settings: settings, zoomFactor: zoom, nonce: nonce),
                     bodyFragment: body,
                     sourceURL: doc.fileURL
                 )
@@ -306,13 +307,13 @@ final class MarkdownWebViewController: NSViewController {
                 let escaped = body.jsEscaped()
                 let js = "replaceDocumentContent(\"\(escaped)\")"
                 webView.evaluateJavaScript(js) { _, _ in
-                    if let y = restoreScrollY { self.coordinator.pendingScrollRestore = y }
+                    if let y = restoreScrollY { self.restoreScroll(y) }
                     self.reapplyFindIfActive()
                 }
             } else {
                 let html = HTMLTemplate.build(
                     body: body, settings: settings,
-                    zoomFactor: zoom, nonce: newNonce
+                    zoomFactor: zoom, nonce: nonce
                 )
                 if let y = restoreScrollY { self.coordinator.pendingScrollRestore = y }
                 let baseURL = doc.fileURL.deletingLastPathComponent()
@@ -412,8 +413,7 @@ final class MarkdownWebViewController: NSViewController {
     }
 
     func scrollToAnchor(_ slug: String) {
-        let escaped = slug.replacingOccurrences(of: "'", with: "\\'")
-        webView.evaluateJavaScript("scrollToAnchor('\(escaped)')", completionHandler: nil)
+        webView.evaluateJavaScript("scrollToAnchor(\(PageBridge.jsString(slug)))", completionHandler: nil)
     }
 
     // Manual reload support (e.g. Cmd-R) so the user can force a re-render

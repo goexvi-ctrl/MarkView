@@ -23,45 +23,13 @@ enum MarkdownRenderer {
     // MARK: - Markdown (cmark-gfm, D-5.1)
 
     static func renderMarkdown(_ text: String, allowUnsafeHTML: Bool = false) -> String {
-        cmark_gfm_core_extensions_ensure_registered()
-
         // 1. Protect $$...$$ from cmark's Markdown processing.
         //    (Mermaid fenced blocks pass through as normal code blocks for
         //    client-side rendering with the real mermaid.js library.)
         let protected = protectMathBackslashes(text)
 
-        // Always enable CMARK_OPT_UNSAFE so raw HTML (including the math <div>
-        // blocks inserted above) is passed through rather than replaced with a
-        // comment.  Safety is provided by HTMLSanitizer when allowUnsafeHTML = false.
-        let options: Int32 = CMARK_OPT_FOOTNOTES | CMARK_OPT_UNSAFE
-
-        guard let parser = cmark_parser_new(options) else { return "" }
-        defer { cmark_parser_free(parser) }
-
-        let extNames = ["table", "strikethrough", "autolink", "tagfilter", "tasklist"]
-        for name in extNames {
-            if let ext = cmark_find_syntax_extension(name) {
-                cmark_parser_attach_syntax_extension(parser, ext)
-            }
-        }
-
-        let bytes = Array(protected.utf8)
-        cmark_parser_feed(parser, bytes, bytes.count)
-        guard let doc = cmark_parser_finish(parser) else { return "" }
-        defer { cmark_node_free(doc) }
-
-        var extList: UnsafeMutablePointer<cmark_llist>? = nil
-        let mem = cmark_get_default_mem_allocator()
-        for name in extNames {
-            if let ext = cmark_find_syntax_extension(name) {
-                extList = cmark_llist_append(mem, extList, UnsafeMutableRawPointer(ext))
-            }
-        }
-        defer { if extList != nil { cmark_llist_free(mem, extList) } }
-
-        guard let raw = cmark_render_html(doc, options, extList) else { return "" }
-        var html = String(cString: raw)
-        free(raw)
+        // 2. Parse and render.
+        guard var html = cmarkHTML(protected) else { return "" }
 
         // 3. Sanitise.
         if !allowUnsafeHTML { html = HTMLSanitizer.sanitize(html) }
@@ -74,6 +42,52 @@ enum MarkdownRenderer {
         }
 
         return html
+    }
+
+    /// cmark-gfm is not thread-safe: registering its extensions, and the table
+    /// of characters they treat as special, are global. Overlapping renders (a
+    /// comparison renders both sides at once) lose strikethrough at random, or
+    /// abort if they are the first. The rest of the pipeline runs in parallel.
+    private static let cmarkLock = NSLock()
+
+    private static func cmarkHTML(_ markdown: String) -> String? {
+        cmarkLock.lock()
+        defer { cmarkLock.unlock() }
+
+        cmark_gfm_core_extensions_ensure_registered()
+
+        // Always enable CMARK_OPT_UNSAFE so raw HTML (including the math <div>
+        // blocks inserted above) is passed through rather than replaced with a
+        // comment.  Safety is provided by HTMLSanitizer when allowUnsafeHTML = false.
+        let options: Int32 = CMARK_OPT_FOOTNOTES | CMARK_OPT_UNSAFE
+
+        guard let parser = cmark_parser_new(options) else { return nil }
+        defer { cmark_parser_free(parser) }
+
+        let extNames = ["table", "strikethrough", "autolink", "tagfilter", "tasklist"]
+        for name in extNames {
+            if let ext = cmark_find_syntax_extension(name) {
+                cmark_parser_attach_syntax_extension(parser, ext)
+            }
+        }
+
+        let bytes = Array(markdown.utf8)
+        cmark_parser_feed(parser, bytes, bytes.count)
+        guard let doc = cmark_parser_finish(parser) else { return nil }
+        defer { cmark_node_free(doc) }
+
+        var extList: UnsafeMutablePointer<cmark_llist>? = nil
+        let mem = cmark_get_default_mem_allocator()
+        for name in extNames {
+            if let ext = cmark_find_syntax_extension(name) {
+                extList = cmark_llist_append(mem, extList, UnsafeMutableRawPointer(ext))
+            }
+        }
+        defer { if extList != nil { cmark_llist_free(mem, extList) } }
+
+        guard let raw = cmark_render_html(doc, options, extList) else { return nil }
+        defer { free(raw) }
+        return String(cString: raw)
     }
 
     // MARK: - Plain text (D-5.7)
@@ -105,6 +119,10 @@ enum MarkdownRenderer {
     private static func protectMathBackslashes(_ source: String) -> String {
         var out = ""
         var i = source.startIndex
+        // Where the last search for a closing "$" gave up. An opening "$"
+        // before this point has no closing one either; searching again from
+        // each would take quadratic time on a line of "$a $a $a ...".
+        var noInlineCloseBefore = source.startIndex
 
         while i < source.endIndex {
             let ch = source[i]
@@ -170,7 +188,7 @@ enum MarkdownRenderer {
             }
 
             // --- Inline math $...$ (single line; no leading/trailing space) ---
-            if ch == "$" {
+            if ch == "$", i >= noInlineCloseBefore {
                 let afterDollar = source.index(after: i)
                 if afterDollar < source.endIndex,
                    source[afterDollar] != "$",
@@ -189,6 +207,7 @@ enum MarkdownRenderer {
                         j = source.index(after: j)
                     }
                     if found { continue }
+                    noInlineCloseBefore = j
                 }
             }
 

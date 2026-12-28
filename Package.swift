@@ -7,28 +7,32 @@ let package = Package(
     name: "MarkView",
     platforms: [.macOS(.v15)],
     dependencies: [
-        // cmark-gfm: vendored C target added in M2.1; swap this placeholder
-        // for a real URL once vendoring is done.
+        .package(path: "Vendor/CmarkGFM"),
     ],
     targets: [
         .target(
             name: "MarkViewCore",
+            dependencies: ["CmarkGFM"],
             path: "Sources",
             sources: [
                 "Model/DocumentKey.swift",
+                "Model/GitClient.swift",
+                "Model/MarkdownDocument.swift",
                 "Render/DiffAnnotator.swift",
                 "Render/HeadingSlugger.swift",
                 "Render/LinkClassifier.swift",
                 "Render/HTMLSanitizer.swift",
                 "Render/LocalImagePolicy.swift",
                 "Render/LocalImageRewriter.swift",
+                "Render/MarkdownRenderer.swift",
+                "Render/PageBridge.swift",
+                "iOS/MarkViewURLParser.swift",
             ]
         ),
         .testTarget(
             name: "MarkViewTests",
             dependencies: ["MarkViewCore"],
-            path: "Tests",
-            exclude: ["GoldenRendererTests.swift"]  // requires Xcode test bundle (CmarkGFM + app host)
+            path: "Tests"
         ),
     ]
 )

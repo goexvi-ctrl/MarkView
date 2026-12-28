@@ -19,7 +19,7 @@ struct OpenDocument: Identifiable {
     // Sender-requested cleanup (markview://...&deleteonclose=1): the file is
     // deleted when this tab closes. Best-effort; not applied if the app
     // terminates with the tab still open.
-    var deleteOnClose: Bool
+    var cleanup: CloseCleanup
 }
 
 // All open documents in the single MarkView window, plus the selection.
@@ -54,14 +54,16 @@ final class DocumentTabsModel: ObservableObject {
     /// Opens a file-backed tab (Files app, file picker, internal links,
     /// markview://...?file=). Re-selects an existing tab for the same file,
     /// re-reading the file in case it changed unseen.
+    /// byUser is false when another app or the share extension, not the user,
+    /// chose the file; only then can deleteOnClose take effect.
     /// fileType overrides the choice by extension (.txt plain, else Markdown).
     /// Returns an error message on failure.
     @discardableResult
-    func openFile(_ url: URL, deleteOnClose: Bool = false,
+    func openFile(_ url: URL, deleteOnClose: Bool = false, byUser: Bool = true,
                   fileType: MarkdownDocument.FileType? = nil) -> String? {
         let canonical = DocumentKey(url: url).canonicalPath
         if let index = documents.firstIndex(where: { $0.canonicalPath == canonical }) {
-            if deleteOnClose { documents[index].deleteOnClose = true }
+            documents[index].cleanup.reopened(requested: deleteOnClose, byUser: byUser)
             selectedID = documents[index].id
             reload(documents[index].id)
             return nil
@@ -91,7 +93,7 @@ final class DocumentTabsModel: ObservableObject {
             usedLossyEncoding: lossy,
             holdsSecurityScope: scoped,
             canonicalPath: canonical,
-            deleteOnClose: deleteOnClose
+            cleanup: CloseCleanup(requested: deleteOnClose, openedByUser: byUser)
         )
         documents.append(doc)
         selectedID = doc.id
@@ -112,7 +114,7 @@ final class DocumentTabsModel: ObservableObject {
         for url in SharedInbox.take() {
             let type: MarkdownDocument.FileType =
                 markdown.contains(url.pathExtension.lowercased()) ? .markdown : .plainText
-            if let error = openFile(url, deleteOnClose: true, fileType: type) { failed = error }
+            if let error = openFile(url, deleteOnClose: true, byUser: false, fileType: type) { failed = error }
         }
         return failed
     }
@@ -144,7 +146,7 @@ final class DocumentTabsModel: ObservableObject {
     /// repeatedly sends updated content reuses its tab.
     func open(payload: SchemePayload) {
         if let fileURL = payload.fileURL {
-            _ = openFile(fileURL, deleteOnClose: payload.deleteOnClose)
+            _ = openFile(fileURL, deleteOnClose: payload.deleteOnClose, byUser: false)
             return
         }
         if let index = documents.firstIndex(where: {
@@ -162,7 +164,7 @@ final class DocumentTabsModel: ObservableObject {
             usedLossyEncoding: payload.usedLossyEncoding,
             holdsSecurityScope: false,
             canonicalPath: nil,
-            deleteOnClose: false
+            cleanup: CloseCleanup(requested: false, openedByUser: false)
         )
         documents.append(doc)
         selectedID = doc.id
@@ -173,7 +175,7 @@ final class DocumentTabsModel: ObservableObject {
         let doc = documents[index]
         if let url = doc.fileURL {
             // Delete while any security scope is still active, then release it.
-            if doc.deleteOnClose {
+            if doc.cleanup.deletesFile {
                 try? FileManager.default.removeItem(at: url)
             }
             if doc.holdsSecurityScope {

@@ -195,8 +195,7 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
     }
 
     private func scrollToAnchor(_ slug: String) {
-        let escaped = slug.replacingOccurrences(of: "'", with: "\\'")
-        webView?.evaluateJavaScript("scrollToAnchor('\(escaped)')", completionHandler: nil)
+        webView?.evaluateJavaScript("scrollToAnchor(\(PageBridge.jsString(slug)))", completionHandler: nil)
     }
 
     // MARK: - WKNavigationDelegate

@@ -1,11 +1,13 @@
-// Golden renderer tests — compiled only in the Xcode test bundle (MarkViewTests.xctest)
-// where the full MarkView module (including cmark-gfm) is available.
-// NOT included in the SPM MarkViewCore target.
+// Golden renderer tests. Run by swift test (MarkViewCore) and by the Xcode
+// test bundle (MarkViewTests.xctest, hosted in the app).
 
-#if canImport(CmarkGFM)
 import Testing
 import Foundation
+#if canImport(MarkViewCore)
+@testable import MarkViewCore
+#else
 @testable import MarkView
+#endif
 
 // These tests exercise MarkdownRenderer.renderMarkdown() end-to-end.
 // Each test supplies Markdown source and checks that key HTML fragments appear
@@ -96,11 +98,12 @@ struct GoldenRendererTests {
 
     // MARK: - Sanitizer behaviour
 
-    @Test("Script tag is stripped by sanitizer")
-    func scriptStripped() {
+    @Test("Script tag is shown as text (GFM tagfilter), as on GitHub")
+    func scriptInert() {
         let out = html("<script>alert(1)</script> text")
-        #expect(!out.contains("<script>"))
-        #expect(!out.contains("alert(1)"))
+        #expect(!out.contains("<script"))
+        #expect(!out.contains("</script"))
+        #expect(out.contains("&lt;script>alert(1)"))
     }
 
     // The four payloads from the 2026-11-09 ropend security review, through
@@ -162,4 +165,3 @@ struct GoldenRendererTests {
         #expect(out.contains("&amp;"))
     }
 }
-#endif

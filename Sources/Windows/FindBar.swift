@@ -236,7 +236,7 @@ extension MarkdownWebViewController {
     }
 
     private func performFindSearch(_ query: String) {
-        webView.evaluateJavaScript("markviewFind(\(Self.jsStringLiteral(query)))") { [weak self] result, _ in
+        webView.evaluateJavaScript("markviewFind(\(PageBridge.jsString(query)))") { [weak self] result, _ in
             self?.updateFindCount(from: result)
         }
     }
@@ -254,17 +254,5 @@ extension MarkdownWebViewController {
         let total = (dict?["count"] as? NSNumber)?.intValue ?? 0
         let current = (dict?["current"] as? NSNumber)?.intValue ?? 0
         bar.setCount(current: current, total: total)
-    }
-
-    /// Encode an arbitrary string as a safe JS string literal (quotes included).
-    /// JSON string escaping is a strict subset of valid JS string escaping.
-    private static func jsStringLiteral(_ s: String) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: [s]),
-              var str = String(data: data, encoding: .utf8) else {
-            return "\"\""
-        }
-        str.removeFirst()  // leading '['
-        str.removeLast()   // trailing ']'
-        return str
     }
 }

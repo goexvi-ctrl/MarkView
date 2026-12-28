@@ -28,6 +28,26 @@ struct SchemePayload {
     let deleteOnClose: Bool
 }
 
+/// Whether closing a tab deletes its file. A sender can ask for that, but the
+/// request never applies to a file the user opened, whichever came first.
+struct CloseCleanup {
+    private var requested: Bool
+    private var openedByUser: Bool
+
+    var deletesFile: Bool { requested && !openedByUser }
+
+    init(requested: Bool, openedByUser: Bool) {
+        self.requested = requested
+        self.openedByUser = openedByUser
+    }
+
+    /// The same file was opened again while its tab was open.
+    mutating func reopened(requested: Bool, byUser: Bool) {
+        self.requested = self.requested || requested
+        openedByUser = openedByUser || byUser
+    }
+}
+
 struct SchemeError: Error {
     let message: String
 }

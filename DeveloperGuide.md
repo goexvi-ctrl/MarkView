@@ -191,7 +191,8 @@ assembled on the fly. Semantics:
 - If the same file is opened again while its tab is already open, the tab is
   reused and the flag sticks once any opener has set it.
 - The flag never applies to inline (`text=`/`b64=`) content and is never
-  applied to files opened by the user through Files or the picker.
+  applied to files opened by the user through Files, the picker or a link,
+  even if a sender asks for it while the user has the file open.
 
 ### Testing your integration in the simulator
 

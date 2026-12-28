@@ -248,6 +248,34 @@ final class GitClient {
         throw GitError.fileNotTracked(file)
     }
 
+    /// Overrides for the repository settings that make the commands used here
+    /// (rev-parse, ls-files, log, show) run a program: the fsmonitor hook, and
+    /// signature checking of each commit shown. The signature programs are
+    /// replaced as well, in case something else asks for a check.
+    /// Not covered: filter drivers, which git diff runs on working tree files.
+    /// diffHunks is unused; it needs that settled before it is.
+    private static let noRepoPrograms = [
+        "--no-pager",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "log.showSignature=false",
+        "-c", "gpg.program=/usr/bin/false",
+        "-c", "gpg.openpgp.program=/usr/bin/false",
+        "-c", "gpg.x509.program=/usr/bin/false",
+        "-c", "gpg.ssh.program=/usr/bin/false",
+    ]
+
+    /// In a partial clone git fetches missing objects as it needs them, with
+    /// programs the repository can choose (core.sshCommand, an ext:: URL).
+    /// Never fetch. GIT_NO_LAZY_FETCH needs git 2.45; allowing no protocol at
+    /// all does the same for older versions. The cost is that a real partial
+    /// clone shows only the revisions it already has.
+    private static let noFetching = [
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "",
+        "GIT_TERMINAL_PROMPT": "0",
+    ]
+
     /// Runs `env git ...` (or equivalent) with the provided argument list.
     /// Returns (stdout, stderr, exitCode). Never throws on non-zero exit; caller decides.
     private func runProcess(arguments: [String]) async throws -> (stdout: String, stderr: String, exitCode: Int32) {
@@ -263,15 +291,15 @@ final class GitClient {
         // only honored from protected configuration; the command scope (-c)
         // qualifies, so this is the supported way to set it per-invocation.
         //
-        // Trusting a foreign repo means git will parse its config, which could
-        // otherwise name a program to run (e.g. core.fsmonitor) during ordinary
-        // commands. Disable that one auto-exec vector so reading an untrusted
-        // repository can't run code.
+        // The repository may be hostile (an unpacked archive, say), and its
+        // config can name programs for git to run. See noRepoPrograms.
         var args = arguments
         if args.first == "git" {
-            args.insert(contentsOf: ["-c", "safe.directory=*", "-c", "core.fsmonitor=false"], at: 1)
+            args.insert(contentsOf: ["-c", "safe.directory=*"] + Self.noRepoPrograms, at: 1)
         }
         process.arguments = args
+        process.environment = ProcessInfo.processInfo.environment
+            .merging(Self.noFetching) { _, ours in ours }
 
         let outPipe = Pipe()
         let errPipe = Pipe()
