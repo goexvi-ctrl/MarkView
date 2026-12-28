@@ -117,104 +117,57 @@ enum MarkdownRenderer {
     //
     // Fenced code blocks and inline code spans are skipped entirely.
     private static func protectMathBackslashes(_ source: String) -> String {
-        var out = ""
-        var i = source.startIndex
-        // Where the last search for a closing "$" gave up. An opening "$"
-        // before this point has no closing one either; searching again from
-        // each would take quadratic time on a line of "$a $a $a ...".
-        var noInlineCloseBefore = source.startIndex
+        var scanner = MarkdownScanner(source)
+        let bytes = scanner.bytes
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count + bytes.count / 8)
+        var i = 0
 
-        while i < source.endIndex {
-            let ch = source[i]
+        func copy(to end: Int) {
+            out += bytes[i..<end]
+            i = end
+        }
 
-            // --- Fenced code block (``` or ~~~, at start of line) ---
-            if ch == "`" || ch == "~" {
-                let atLineStart = i == source.startIndex || source[source.index(before: i)] == "\n"
-                if atLineStart {
-                    let fenceCount = source[i...].prefix(while: { $0 == ch }).count
-                    if fenceCount >= 3 {
-                        let fence = String(repeating: ch, count: fenceCount)
-                        let afterFence = source.index(i, offsetBy: fenceCount)
-                        if let eol = source[afterFence...].firstIndex(of: "\n") {
-                            out += source[i...eol]
-                            i = source.index(after: eol)
-                        } else {
-                            out += source[i...]; return out
-                        }
-                        while i < source.endIndex {
-                            if let lineEnd = source[i...].firstIndex(of: "\n") {
-                                let lineText = source[i..<lineEnd]
-                                out += lineText + "\n"
-                                i = source.index(after: lineEnd)
-                                if lineText.trimmingCharacters(in: .whitespaces).hasPrefix(fence) { break }
-                            } else {
-                                out += source[i...]; return out
-                            }
-                        }
-                        continue
-                    }
+        while i < bytes.count {
+            switch bytes[i] {
+            case UInt8(ascii: "\\") where scanner.isEscape(at: i):
+                copy(to: i + 2)
+
+            case UInt8(ascii: "`"), UInt8(ascii: "~"):
+                if let end = scanner.fencedBlockEnd(at: i) {
+                    copy(to: end)
+                } else if bytes[i] == UInt8(ascii: "`") {
+                    // Backticks that open no code span are text, all of them.
+                    copy(to: scanner.codeSpanEnd(at: i) ?? scanner.backtickRunEnd(at: i))
+                } else {
+                    copy(to: i + 1)
                 }
-            }
 
-            // --- Inline code span (backticks) ---
-            if ch == "`" {
-                var j = i
-                while j < source.endIndex && source[j] == "`" { j = source.index(after: j) }
-                let ticks = String(source[i..<j])
-                if let closeRange = source.range(of: ticks, range: j..<source.endIndex) {
-                    out += source[i..<closeRange.upperBound]
-                    i = closeRange.upperBound
-                    continue
-                }
-            }
-
-            // --- Display math $$...$$ ---
-            // Wrap in <div class="math-display"> HTML block so cmark-gfm skips
-            // all Markdown processing of the content.
-            if ch == "$", source[i...].hasPrefix("$$") {
-                let afterOpen = source.index(i, offsetBy: 2)
-                if let closeRange = source.range(of: "$$", range: afterOpen..<source.endIndex) {
-                    let math = source[afterOpen..<closeRange.lowerBound]
+            case UInt8(ascii: "$"):
+                if let end = scanner.displayMathEnd(at: i) {
                     // HTML-encode only & < > — backslashes are preserved as-is
-                    let encoded = math
+                    let encoded = String(decoding: bytes[i..<end], as: UTF8.self)
                         .replacingOccurrences(of: "&", with: "&amp;")
                         .replacingOccurrences(of: "<", with: "&lt;")
                         .replacingOccurrences(of: ">", with: "&gt;")
                     // Two trailing newlines separate the HTML block from what follows
-                    out += "\n<div class=\"math-display\">$$\(encoded)$$</div>\n\n"
-                    i = closeRange.upperBound
-                    continue
-                }
-            }
-
-            // --- Inline math $...$ (single line; no leading/trailing space) ---
-            if ch == "$", i >= noInlineCloseBefore {
-                let afterDollar = source.index(after: i)
-                if afterDollar < source.endIndex,
-                   source[afterDollar] != "$",
-                   source[afterDollar] != " ",
-                   source[afterDollar] != "\n" {
-                    var j = afterDollar
-                    var found = false
-                    while j < source.endIndex, source[j] != "\n" {
-                        if source[j] == "$", source[source.index(before: j)] != " " {
-                            let math = source[afterDollar..<j]
-                            out += "$" + math.replacingOccurrences(of: "\\", with: "\\\\") + "$"
-                            i = source.index(after: j)
-                            found = true
-                            break
-                        }
-                        j = source.index(after: j)
+                    out += Array("\n<div class=\"math-display\">\(encoded)</div>\n\n".utf8)
+                    i = end
+                } else if let end = scanner.inlineMathEnd(at: i) {
+                    for byte in bytes[i..<end] {
+                        out.append(byte)
+                        if byte == UInt8(ascii: "\\") { out.append(byte) }
                     }
-                    if found { continue }
-                    noInlineCloseBefore = j
+                    i = end
+                } else {
+                    copy(to: i + 1)
                 }
-            }
 
-            out.append(ch)
-            i = source.index(after: i)
+            default:
+                copy(to: i + 1)
+            }
         }
-        return out
+        return String(decoding: out, as: UTF8.self)
     }
 
     // MARK: - Helpers

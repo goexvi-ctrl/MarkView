@@ -25,6 +25,7 @@ let package = Package(
                 "Render/LocalImagePolicy.swift",
                 "Render/LocalImageRewriter.swift",
                 "Render/MarkdownRenderer.swift",
+                "Render/MarkdownScanner.swift",
                 "Render/PageBridge.swift",
                 "iOS/MarkViewURLParser.swift",
             ]

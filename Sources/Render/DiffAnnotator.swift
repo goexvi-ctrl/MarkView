@@ -225,117 +225,50 @@ enum DiffAnnotator {
     /// sides and the LCS would treat the change as common (no highlight).
     /// Content-derived tokens match exactly when the regions are identical.
     static func atomize(_ text: String) -> Atomization {
-        var skeleton = ""
+        var scanner = MarkdownScanner(text)
+        let bytes = scanner.bytes
+        var skeleton: [UInt8] = []
         var placeholders: [String: Atom] = [:]
-        var i = text.startIndex
+        var i = 0
 
-        func appendAtom(_ content: String, kind: Atom.Kind) {
-            let ph = "\u{0001}M\(fnv1aHash(content))\u{0001}"
-            placeholders[ph] = Atom(kind: kind, content: content)
-            skeleton += ph
+        func atomEnd() -> (Int, Atom.Kind)? {
+            switch bytes[i] {
+            case UInt8(ascii: "`"), UInt8(ascii: "~"):
+                // The newline after a closing fence stays in the skeleton, so
+                // that the placeholder remains its own word.
+                if let end = scanner.fencedBlockEnd(at: i) { return (end, .blockCode) }
+                guard bytes[i] == UInt8(ascii: "`") else { return nil }
+                return scanner.codeSpanEnd(at: i).map { ($0, .inlineCode) }
+            case UInt8(ascii: "$"):
+                return (scanner.displayMathEnd(at: i) ?? scanner.inlineMathEnd(at: i)).map { ($0, .math) }
+            case UInt8(ascii: "\\"):
+                return (scanner.delimitedEnd(at: i, open: "\\[", close: "\\]")
+                    ?? scanner.delimitedEnd(at: i, open: "\\(", close: "\\)")).map { ($0, .math) }
+            default:
+                return nil
+            }
         }
 
-        while i < text.endIndex {
-            let ch = text[i]
-
-            // --- Fenced code block (``` or ~~~ at line start) ---
-            if ch == "`" || ch == "~" {
-                let atLineStart = i == text.startIndex || text[text.index(before: i)] == "\n"
-                if atLineStart {
-                    let fenceCount = text[i...].prefix(while: { $0 == ch }).count
-                    if fenceCount >= 3 {
-                        let fence = String(repeating: ch, count: fenceCount)
-                        let searchStart = text.index(i, offsetBy: fenceCount)
-                        if let closing = text[searchStart...].range(of: "\n" + fence) {
-                            // Up to and including the closing fence characters; the
-                            // newline after the closer stays in the skeleton so the
-                            // placeholder remains its own word.
-                            let end = closing.upperBound
-                            appendAtom(String(text[i..<end]), kind: .blockCode)
-                            i = end
-                            continue
-                        } else {
-                            // Unclosed fence: atomize the rest so no markup lands inside.
-                            appendAtom(String(text[i...]), kind: .blockCode)
-                            i = text.endIndex
-                            continue
-                        }
-                    }
-                }
+        while i < bytes.count {
+            if let (end, kind) = atomEnd() {
+                let content = String(decoding: bytes[i..<end], as: UTF8.self)
+                let ph = "\u{0001}M\(fnv1aHash(content))\u{0001}"
+                placeholders[ph] = Atom(kind: kind, content: content)
+                skeleton += Array(ph.utf8)
+                i = end
+                continue
             }
-
-            // --- Inline code span `...` ---
-            if ch == "`" {
-                var j = i
-                while j < text.endIndex && text[j] == "`" { j = text.index(after: j) }
-                let ticks = String(text[i..<j])
-                if let close = text.range(of: ticks, range: j..<text.endIndex) {
-                    appendAtom(String(text[i..<close.upperBound]), kind: .inlineCode)
-                    i = close.upperBound
-                    continue
-                }
+            var next = i + 1
+            if scanner.isEscape(at: i) {
+                next = i + 2
+            } else if bytes[i] == UInt8(ascii: "`") {
+                next = scanner.backtickRunEnd(at: i)
             }
-
-            // --- Display math $$...$$ ---
-            if ch == "$", text[i...].hasPrefix("$$") {
-                let after = text.index(i, offsetBy: 2)
-                if let closeRange = text.range(of: "$$", range: after..<text.endIndex) {
-                    let end = text.index(closeRange.lowerBound, offsetBy: 2)
-                    appendAtom(String(text[i..<end]), kind: .math)
-                    i = end
-                    continue
-                }
-            }
-
-            // --- Display \[ ... \] ---
-            if text[i...].hasPrefix("\\[") {
-                let after = text.index(i, offsetBy: 2)
-                if let closeRange = text.range(of: "\\]", range: after..<text.endIndex) {
-                    let end = text.index(closeRange.lowerBound, offsetBy: 2)
-                    appendAtom(String(text[i..<end]), kind: .math)
-                    i = end
-                    continue
-                }
-            }
-
-            // --- Inline \( ... \) ---
-            if text[i...].hasPrefix("\\(") {
-                let after = text.index(i, offsetBy: 2)
-                if let closeRange = text.range(of: "\\)", range: after..<text.endIndex) {
-                    let end = text.index(closeRange.lowerBound, offsetBy: 2)
-                    appendAtom(String(text[i..<end]), kind: .math)
-                    i = end
-                    continue
-                }
-            }
-
-            // --- Inline $...$ (single line, no space adjacent to the delimiters) ---
-            if ch == "$" {
-                let after = text.index(after: i)
-                if after < text.endIndex,
-                   text[after] != "$",
-                   text[after] != " ",
-                   text[after] != "\n" {
-                    var j = after
-                    var found = false
-                    while j < text.endIndex && text[j] != "\n" {
-                        if text[j] == "$", text[text.index(before: j)] != " " {
-                            appendAtom(String(text[i...j]), kind: .math)
-                            i = text.index(after: j)
-                            found = true
-                            break
-                        }
-                        j = text.index(after: j)
-                    }
-                    if found { continue }
-                }
-            }
-
-            skeleton.append(ch)
-            i = text.index(after: i)
+            skeleton += bytes[i..<next]
+            i = next
         }
 
-        return Atomization(skeleton: skeleton, placeholders: placeholders)
+        return Atomization(skeleton: String(decoding: skeleton, as: UTF8.self), placeholders: placeholders)
     }
 
     /// Deterministic 64-bit FNV-1a (String.hashValue is randomized per process).

@@ -272,3 +272,49 @@ struct RendererReviewTests {
         #expect(took < .seconds(5), "\(took)")
     }
 }
+
+// NVI_OPERATIONS_DIVERGENCES.md, 2026-12-27: a stray backtick in one list item
+// put the scanner out of step, and a "$$" in a code span 1900 lines later
+// opened a math block that ran to the end of the file.
+@Suite("Code and math regions stay inside their block")
+struct RegionScanTests {
+
+    @Test("No math is found in", arguments: [
+        "- the d` and d`` commands\n- `$$` and `:$$d`\n\n<a id=\"x\"></a>\n\n- `a<b>` `$$d`\n",
+        "# a ` b\n`$$` c `$$`\n",
+        "| a ` b |\n| `$$` | `$$` |\n",
+        "a \\` b `$$` c `$$`\n",
+        "a ``` b `` `$$` `` c `$$`\n",
+        "- x\n\n  ```sh\n  echo ` $$\n  ```\n\n  echo `$$`\n",
+        "- ```sh\n  echo $$\n  echo $$\n  ```\n",
+        "```sh\r\necho $$\r\n```\r\n\r\n`$$`\r\n",
+        "costs $$ here\n\nand $$ there\n",
+        "pid $$ from `echo $$`\n",
+    ])
+    func noMath(_ source: String) {
+        let out = MarkdownRenderer.renderMarkdown(source)
+        #expect(!out.contains("math-display"))
+        #expect(!out.contains("&amp;lt;"))
+        #expect(!DiffAnnotator.atomize(source).placeholders.values.contains { $0.kind == .math })
+    }
+
+    @Test("Backslashes in code are kept when a dollar sign comes before")
+    func dollarBeforeCode() {
+        #expect(MarkdownRenderer.renderMarkdown("costs $5, `a\\b$`").contains("<code>a\\b$</code>"))
+    }
+
+    @Test("Math is still found")
+    func math() {
+        let block = "$$\n\\begin{matrix}\na & b \\\\\n- c & d\n=\n\\end{matrix}\n$$"
+        #expect(MarkdownRenderer.renderMarkdown("Text:\n\(block)\nmore").contains(
+            "<div class=\"math-display\">" + block.replacingOccurrences(of: "&", with: "&amp;") + "</div>"))
+        #expect(MarkdownRenderer.renderMarkdown("so $a \\\\ b$ é").contains("$a \\\\ b$ é"))
+    }
+
+    @Test("Scanning takes linear time", arguments: ["$a ", "$$ `a` ", "\\( ", "` `` ``` ", "- `\n", "> "])
+    func linear(_ unit: String) {
+        let source = String(repeating: unit, count: 200_000 / unit.utf8.count)
+        let took = ContinuousClock().measure { _ = DiffAnnotator.atomize(source) }
+        #expect(took < .seconds(5))
+    }
+}
