@@ -211,6 +211,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc func toggleOutline(_ sender: Any?) {
+        DocumentWindowRegistry.shared.focusedController()?.toggleOutline()
+    }
+
+    @objc func printFocusedDocument(_ sender: Any?) {
+        DocumentWindowRegistry.shared.focusedController()?.printDocument()
+    }
+
+    @objc func exportFocusedDocument(_ sender: Any?) {
+        DocumentWindowRegistry.shared.focusedController()?.exportPDF()
+    }
+
     @objc func toggleMath(_ sender: Any?) {
         DocumentWindowRegistry.shared.focusedController()?.toggleMath()
     }

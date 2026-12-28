@@ -9,8 +9,12 @@ final class WebViewProxy: ObservableObject {
     private(set) weak var webView: WKWebView?
     private var documentKey: DocumentKey?
     private(set) var currentZoom: Double = 1.0
+    private var isPrinting = false
     /// Whether the page has a formula in it.
     @Published var pageHasMath = false
+    /// The headings of the page, and the one the reader is at.
+    @Published var headings: [OutlineHeading] = []
+    @Published var currentHeading: Int?
 
     func attach(webView: WKWebView, fileURL: URL?) {
         self.webView = webView
@@ -36,6 +40,36 @@ final class WebViewProxy: ObservableObject {
     func applySettings() {
         let json = SettingsStore.shared.cssVariablesJSON()
         webView?.evaluateJavaScript("applySettings(\(json))", completionHandler: nil)
+    }
+
+    func scrollToHeading(_ index: Int) {
+        webView?.evaluateJavaScript("scrollToHeading(\(index))", completionHandler: nil)
+    }
+
+    /// Shows the print sheet, which can also save or share a PDF. print.js and
+    /// the print part of theme.css prepare the page.
+    func printPage(title: String) {
+        guard let webView, !isPrinting else { return }
+        isPrinting = true
+        webView.callAsyncJavaScript("await preparePrint()", in: nil, in: .page) { [weak self] _ in
+            let info = UIPrintInfo.printInfo()
+            info.jobName = title
+            let formatter = webView.viewPrintFormatter()
+            formatter.perPageContentInsets = UIEdgeInsets(top: 54, left: 54, bottom: 54, right: 54)
+            let controller = UIPrintInteractionController()
+            controller.printInfo = info
+            controller.printFormatter = formatter
+            let finish: UIPrintInteractionController.CompletionHandler = { _, _, _ in
+                webView.evaluateJavaScript("finishPrint()", completionHandler: nil)
+                self?.isPrinting = false
+            }
+            // On the iPad the sheet is a popover and needs a place to point at:
+            // under the toolbar, at the right.
+            let anchor = CGRect(x: webView.bounds.maxX - 60, y: webView.safeAreaInsets.top, width: 1, height: 1)
+            if !controller.present(from: anchor, in: webView, animated: true, completionHandler: finish) {
+                finish(controller, false, nil)
+            }
+        }
     }
 
     func presentFind() {
@@ -70,6 +104,7 @@ struct PadWebView: UIViewRepresentable {
         config.setURLSchemeHandler(AssetSchemeHandler(), forURLScheme: "asset")
         // Confined to the document's directory by LocalImagePolicy.
         config.setURLSchemeHandler(coordinator.imageHandler, forURLScheme: "mvimg")
+        config.preferences.shouldPrintBackgrounds = true
         config.userContentController.add(coordinator, name: "bridge")
 
         let webView = WKWebView(frame: .zero, configuration: config)
@@ -84,6 +119,11 @@ struct PadWebView: UIViewRepresentable {
         coordinator.currentDark = context.environment.colorScheme == .dark
         coordinator.onScroll = { [scrollY] y in scrollY?.wrappedValue = y }
         coordinator.onMath = { [weak proxy] found in proxy?.pageHasMath = found }
+        coordinator.onOutline = { [weak proxy] headings, current in
+            proxy?.headings = headings
+            proxy?.currentHeading = current
+        }
+        coordinator.onCurrentHeading = { [weak proxy] in proxy?.currentHeading = $0 }
         coordinator.load(
             text: text, fileType: fileType, fileURL: fileURL,
             allowUnsafeHTML: allowUnsafeHTML, math: math, zoom: proxy.currentZoom,
@@ -134,6 +174,8 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
     var lastScrollY: Double = 0
     var onScroll: ((Double) -> Void)?
     var onMath: ((Bool) -> Void)?
+    var onOutline: (([OutlineHeading], Int?) -> Void)?
+    var onCurrentHeading: ((Int?) -> Void)?
     private var pendingScrollRestore: Double = 0
 
     // Large-file threshold: render off the main thread above this character count.
@@ -235,6 +277,10 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
         webView.evaluateJavaScript("hasMath()") { [weak self] result, _ in
             self?.onMath?(result as? Bool ?? false)
         }
+        webView.evaluateJavaScript("outline()") { [weak self] result, _ in
+            let (headings, current) = OutlineHeading.parse(result)
+            self?.onOutline?(headings, current)
+        }
     }
 
     // MARK: - Link actions
@@ -292,6 +338,8 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
                 lastScrollY = y
                 onScroll?(y)
             }
+        case "currentHeading":
+            if let index = payload["index"] as? Int { onCurrentHeading?(index >= 0 ? index : nil) }
         default:
             break  // domReady, historyStep (git-only) are ignored on iPad
         }

@@ -18,6 +18,12 @@ final class DocumentWindowController: NSWindowController {
     private var mathAccessory: NSTitlebarAccessoryViewController?
     private var mathButton: NSButton?
 
+    /// The outline is the left pane of the window's split view.
+    private let outlineSidebar = OutlineSidebarController()
+    private var outlineItem: NSSplitViewItem?
+    private var outlineObservation: NSKeyValueObservation?
+    private var outlineWidthObserver: NSObjectProtocol?
+
     // Git history support (H1). Created on first use.
     private lazy var gitClient = GitClient()
 
@@ -122,7 +128,8 @@ final class DocumentWindowController: NSWindowController {
         }
 
 
-        window.contentViewController = webVC
+        window.contentViewController = makeSplitView(content: webVC)
+        window.initialFirstResponder = webVC.webView
 
         // Kick off a quick check so we can disable the history menu item when appropriate.
         // Also warm the history list in the background so < / > navigation is instant.
@@ -164,6 +171,8 @@ final class DocumentWindowController: NSWindowController {
         setupFileWatcher()
         setupSettingsObserver()
 
+        setupTitlebarOutlineButton()
+
         // Add a small "i" info button in the title bar (leading side) for commit/live info.
         setupTitlebarInfoButton()
 
@@ -197,6 +206,109 @@ final class DocumentWindowController: NSWindowController {
     private func saveWindowFrame() {
         guard let window, !isPureHistoricalSnapshot else { return }
         Remembered.windowFrame[markdownDocument.key] = NSStringFromRect(window.frame)
+    }
+
+    // MARK: - Outline
+
+    private func makeSplitView(content: MarkdownWebViewController) -> NSSplitViewController {
+        outlineSidebar.onSelect = { [weak content] in content?.scrollToHeading($0) }
+        content.onCurrentHeading = { [weak self] in self?.outlineSidebar.select($0) }
+        content.onOutline = { [weak self] headings, current in
+            guard let self else { return }
+            self.outlineSidebar.show(headings, current: current,
+                                     emptyText: self.isComparing ? "No outline for a comparison" : "No headings")
+        }
+
+        let sidebar = NSSplitViewItem(sidebarWithViewController: outlineSidebar)
+        sidebar.minimumThickness = 150
+        sidebar.maximumThickness = 500
+        let main = NSSplitViewItem(viewController: content)
+        main.minimumThickness = 240
+
+        let split = NSSplitViewController()
+        // Not autosaveName: that also opens a closed sidebar again.
+        outlineSidebar.view.setFrameSize(NSSize(width: SettingsStore.shared.outlineWidth, height: 400))
+        outlineWidthObserver = NotificationCenter.default.addObserver(
+            forName: NSSplitView.didResizeSubviewsNotification, object: split.splitView, queue: .main
+        ) { [weak self] note in
+            // The key is there only while the divider is dragged.
+            guard note.userInfo?["NSSplitViewDividerIndex"] != nil else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.showsOutline else { return }
+                SettingsStore.shared.outlineWidth = self.outlineSidebar.view.frame.width
+            }
+        }
+        split.addSplitViewItem(sidebar)
+        split.addSplitViewItem(main)
+        sidebar.isCollapsed = !SettingsStore.shared.showsOutline
+        outlineItem = sidebar
+        // Dragging the divider can close it too.
+        outlineObservation = sidebar.observe(\.isCollapsed) { _, _ in
+            Task { @MainActor in MenuCommandState.shared.refresh() }
+        }
+        return split
+    }
+
+    var showsOutline: Bool { outlineItem?.isCollapsed == false }
+
+    @objc func toggleOutline() {
+        guard let outlineItem else { return }
+        let show = outlineItem.isCollapsed
+        outlineItem.isCollapsed = !show
+        SettingsStore.shared.showsOutline = show
+    }
+
+    private func setupTitlebarOutlineButton() {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 28, height: 22))
+        let button = NSButton(
+            image: NSImage(systemSymbolName: "sidebar.leading", accessibilityDescription: "Outline")!,
+            target: self, action: #selector(toggleOutline))
+        button.bezelStyle = .regularSquare
+        button.isBordered = false
+        button.toolTip = "Show or hide the outline"
+        button.frame = NSRect(x: 6, y: 2, width: 20, height: 18)
+        container.addSubview(button)
+
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = container
+        accessory.layoutAttribute = .leading
+        window?.addTitlebarAccessoryViewController(accessory)
+    }
+
+    // MARK: - Print
+
+    private var isComparing: Bool { fileComparison != nil || comparisonVersions != nil }
+
+    func printDocument() {
+        webViewController?.startPrinting(landscape: isComparing)
+    }
+
+    func exportPDF() {
+        guard let window, webViewController?.isPrinting == false else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = markdownDocument.fileURL.deletingPathExtension().lastPathComponent + ".pdf"
+        // Beside the document, except that ropend's spool is a cache.
+        if !LocalImagePolicy.isInRopendSpool(markdownDocument.directoryURL) {
+            panel.directoryURL = markdownDocument.directoryURL
+        }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let file = panel.url else { return }
+            // One sheet at a time: the save panel has to be gone first.
+            DispatchQueue.main.async { self?.exportPDF(to: file) }
+        }
+    }
+
+    func exportPDF(to file: URL) {
+        webViewController?.startPrinting(landscape: isComparing, savingTo: file) { [weak self] success in
+            if success {
+                self?.webViewController?.showBanner(
+                    "Exported \(file.lastPathComponent).", style: .info,
+                    action: ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([file]) }))
+            } else {
+                self?.webViewController?.showBanner("Could not export \(file.lastPathComponent).", style: .error)
+            }
+        }
     }
 
     // MARK: - Math
@@ -792,7 +904,7 @@ final class DocumentWindowController: NSWindowController {
             self.comparisonPartnerWatcher = nil
             if rightURL != self.markdownDocument.fileURL {
                 self.comparisonPartnerWatcher = FileWatcher(url: rightURL) { [weak self] in
-                    self?.refreshFileComparison()
+                    self?.webViewController?.whenNotPrinting { self?.refreshFileComparison() }
                 }
             }
 
@@ -1535,7 +1647,7 @@ final class DocumentWindowController: NSWindowController {
 
     private func setupFileWatcher() {
         fileWatcher = FileWatcher(url: markdownDocument.fileURL) { [weak self] in
-            self?.handleFileChange()
+            self?.webViewController?.whenNotPrinting { self?.handleFileChange() }
         }
     }
 

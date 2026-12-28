@@ -276,6 +276,14 @@ enum HTMLTemplate {
           }
           .compare-panes { width: 100% !important; display: flex !important; }
           .pane-with-gutter { flex: 1 1 0 !important; min-width: 0 !important; }
+          /* On paper: both panes in full, side by side. */
+          @media print {
+            html, body { height: auto; overflow: visible; }
+            body { display: block; font-size: 1rem; }
+            .scrollbar-track { display: none; }
+            .pane-wrapper { display: block; }
+            .compare-pane { overflow: visible; }
+          }
         </style>
         </head>
         <body>
@@ -316,6 +324,7 @@ enum HTMLTemplate {
              no #content in this page, searches document.body (both diff panes). -->
         <script src="asset://find.js"></script>
         <script src="asset://math.js"></script>
+        <script src="asset://print.js"></script>
         <script nonce="\(scriptNonce)">
         const BRIDGE_NONCE = 'compare-only';
 

@@ -287,3 +287,32 @@ mark.mv-find-current {
 }
 
 
+
+/* Paper and PDF. See also print.js. */
+@media print {
+  /* Not the zoom of the window: that is for the screen. */
+  html { font-size: var(--base-font-size, 14px); }
+  body { padding: 0; }
+  #content > :first-child { margin-top: 0; }
+
+  .code-toolbar { display: none; }
+  mark.mv-find, .mv-find-formula { background: none !important; color: inherit !important; outline: none !important; }
+  a:not([href]) { color: inherit; }
+
+  /* Nothing can be scrolled: wrap it. */
+  pre, pre.shrink-mode, pre.plain-text, .mermaid-fallback, .mermaid-fallback code {
+    white-space: pre-wrap;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+  pre { font-size: 0.875em !important; }  /* shrink mode sets it on the element */
+  pre code, pre code.hljs { white-space: inherit; overflow: visible; }
+  table { display: table; width: auto; overflow: visible; }
+  code, td a { overflow-wrap: anywhere; }
+
+  /* Where not to break a page. */
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; break-inside: avoid; }
+  tr, img, .mermaid, .math-display { break-inside: avoid; }
+  thead { display: table-header-group; }
+  p, li, pre { orphans: 3; widows: 3; }
+}

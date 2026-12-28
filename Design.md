@@ -43,7 +43,7 @@ and link-follower work against any path the user can read.
 
 ### Non-Goals (v1)
 - Editing Markdown (viewer only).
-- Exporting to PDF/HTML (candidate for v2).
+- Exporting to HTML.
 - Remote (http) Markdown documents - only `file://` and bundled assets are
   loaded as documents; remote images are still fetched for display.
 - Multi-tab windows (one document = one window).
@@ -221,6 +221,25 @@ preformatted text:
 - The renderer dispatches on file extension: `.md`/`.markdown` -> cmark-gfm
   pipeline (5.1-5.6), `.txt` -> this preformatted path.
 
+### 5.8 Print and PDF
+- Both are `WKWebView.printOperation`, run with `runModal(for:)` as WebKit needs
+  the main thread; an export only has a different job disposition
+  (`Printing.swift`). On the iPad: `viewPrintFormatter` and the print sheet.
+- The print part of `theme.css` drops the zoom and the buttons, wraps what could
+  only be scrolled, and says where not to break a page. WebKit itself selects
+  the light colors.
+- `print.js` draws Mermaid diagrams in the light theme for the time being, and
+  removes links to local files: WebKit would write their full paths into the PDF.
+- File changes wait until printing has ended.
+
+### 5.9 Outline
+- `app.js` collects the headings before KaTeX runs, and reports the current one
+  (`currentHeading`) when it changes. Swift knows headings by index and builds
+  the tree (`Outline.swift`). A heading that was clicked stays current until the
+  reader scrolls, as the last ones may not reach the top of the window.
+- On the Mac a sidebar in an `NSSplitViewController`; it does not take keyboard
+  focus. Not in comparisons. On the iPad a popover.
+
 ---
 
 ## 6. WebView Asset Loading Strategy
@@ -290,6 +309,7 @@ match the document's nonce.
 | `requestZoom`     | `{ direction: in/out/reset }`   | updating zoom (also bound to menu, see Section 9) |
 | `domReady`        | `{ height }`                    | clearing the loading state                        |
 | `scrollPosition`  | `{ y }`                         | caching scrollY for refresh restore (Section 10) |
+| `currentHeading`  | `{ index }`                     | marking it in the outline (Section 5.9); -1 above the first |
 
 (Code-block copy/toggle can also be handled purely in JS; the bridge is used
 for copy so the native pasteboard is authoritative and works under all

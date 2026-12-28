@@ -28,6 +28,10 @@ struct MarkViewApp: App {
                 OpenRecentMenu()
             }
 
+            CommandGroup(replacing: .printItem) {
+                PrintCommands()
+            }
+
             // Find (Edit menu). Standard macOS Cmd-F / Cmd-G / Cmd-Shift-G.
             CommandGroup(after: .textEditing) {
                 Section {
@@ -104,6 +108,8 @@ struct MarkViewApp: App {
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
+                OutlineCommand()
+
                 MathCommand()
 
                 // Compare/version commands share one section. The git-only items are
@@ -111,6 +117,37 @@ struct MarkViewApp: App {
                 CompareCommands()
             }
         }
+    }
+}
+
+// MARK: - Print and outline
+
+private struct PrintCommands: View {
+    @ObservedObject private var menuState = MenuCommandState.shared
+
+    var body: some View {
+        Button("Export as PDF…") {
+            NSApp.sendAction(#selector(AppDelegate.exportFocusedDocument(_:)), to: nil, from: nil)
+        }
+        .disabled(!menuState.hasDocument)
+
+        Button("Print…") {
+            NSApp.sendAction(#selector(AppDelegate.printFocusedDocument(_:)), to: nil, from: nil)
+        }
+        .keyboardShortcut("p", modifiers: .command)
+        .disabled(!menuState.hasDocument)
+    }
+}
+
+private struct OutlineCommand: View {
+    @ObservedObject private var menuState = MenuCommandState.shared
+
+    var body: some View {
+        Button(menuState.showsOutline ? "Hide Outline" : "Show Outline") {
+            NSApp.sendAction(#selector(AppDelegate.toggleOutline(_:)), to: nil, from: nil)
+        }
+        .keyboardShortcut("s", modifiers: [.command, .control])
+        .disabled(!menuState.hasDocument)
     }
 }
 
@@ -172,6 +209,7 @@ final class MenuCommandState: ObservableObject {
     @Published private(set) var focusedDocumentInGit = false
     @Published private(set) var canToggleMath = false
     @Published private(set) var typesetsMath = true
+    @Published private(set) var showsOutline = false
 
     private init() {
         let nc = NotificationCenter.default
@@ -194,6 +232,7 @@ final class MenuCommandState: ObservableObject {
         focusedDocumentInGit = controller?.isInGitRepository ?? false
         canToggleMath = controller?.canToggleMath ?? false
         typesetsMath = controller?.typesetsMath ?? true
+        showsOutline = controller?.showsOutline ?? false
     }
 }
 

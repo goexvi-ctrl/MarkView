@@ -35,9 +35,67 @@ function makeSlugger() {
 
 function assignHeadingSlugs() {
   const slug = makeSlugger();
+  headings = [];
   document.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(function(h) {
-    h.id = slug((h.textContent || '').trim());
+    const text = (h.textContent || '').trim();
+    h.id = slug(text);
+    // Taken now: KaTeX will add its own text to formulas.
+    const image = h.querySelector('img[alt]');
+    const title = text || (image && image.alt.trim());
+    if (title) headings.push({ element: h, level: Number(h.tagName[1]), title: title.replace(/\s+/g, ' ') });
   });
+}
+
+// ---- Outline ----
+// Swift shows the headings in a list, asks for them with outline(), and is told
+// which one the reader is at. Headings are known by their index.
+
+let headings = [];         // {element, level, title}
+let reportedHeading = -1;
+let chosenHeading = -1;    // picked in the list; stays current until the reader scrolls
+let settleTimer = 0;       // nonzero while the page still scrolls to it
+
+function outline() {
+  reportedHeading = currentHeading();
+  return { headings: headings.map(h => ({ level: h.level, title: h.title })), current: reportedHeading };
+}
+
+function currentHeading() {
+  if (chosenHeading >= 0) return chosenHeading;
+  const page = document.documentElement;
+  // The last sections may be too short to reach the top.
+  if (scrollY > 0 && scrollY + innerHeight >= page.scrollHeight - 2) return headings.length - 1;
+  const line = (parseFloat(getComputedStyle(page).scrollPaddingTop) || 0) + 80;
+  let current = -1;
+  for (let i = 0; i < headings.length; i++) {
+    const el = headings[i].element;
+    if (el.getClientRects().length === 0) continue;  // in a closed <details>
+    if (el.getBoundingClientRect().top > line) break;
+    current = i;
+  }
+  return current;
+}
+
+function reportHeading() {
+  const current = currentHeading();
+  if (current === reportedHeading) return;
+  reportedHeading = current;
+  sendBridge('currentHeading', { index: current });
+}
+
+function settle() {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(function() { settleTimer = 0; }, 250);
+}
+
+function scrollToHeading(index) {
+  const heading = headings[index];
+  if (!heading) return;
+  for (let d = heading.element.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  chosenHeading = index;
+  settle();
+  heading.element.scrollIntoView({ behavior: 'smooth' });
+  reportHeading();
 }
 
 // Mermaid diagrams are rendered client-side using the vendored mermaid.js
@@ -208,6 +266,7 @@ function initializeDocumentContent() {
 
 function replaceDocumentContent(newBody, math) {
   document.documentElement.dataset.math = math ? 'on' : 'off';
+  chosenHeading = -1;
   const article = document.getElementById('content');
   if (article) {
     article.innerHTML = newBody || '';
@@ -217,19 +276,19 @@ function replaceDocumentContent(newBody, math) {
 }
 
 function reRenderMermaid(mode) {
-  if (typeof mermaid === 'undefined' || mode === currentMermaidMode) return;
+  if (typeof mermaid === 'undefined' || mode === currentMermaidMode) return Promise.resolve();
   currentMermaidMode = mode;
   const diagrams = document.querySelectorAll('.mermaid[data-mermaid-source]');
-  if (diagrams.length === 0) return;
+  if (diagrams.length === 0) return Promise.resolve();
 
   initMermaid(mode);
 
-  diagrams.forEach(async function(el) {
+  return Promise.allSettled(Array.from(diagrams, function(el) {
     const src = el.dataset.mermaidSource;
-    if (!src) return;
+    if (!src) return null;
     el.innerHTML = '';
-    await renderMermaidDiagram(el, src);
-  });
+    return renderMermaidDiagram(el, src);
+  }));
 }
 
 // ---- Syntax highlighting (runs after Mermaid, excludes language-mermaid) ----
@@ -368,12 +427,15 @@ function findAnchor(slug) {
          document.getElementById(slug);
 }
 
+function findLinkTarget(slug) {
+  const el = findAnchor(slug);
+  if (el) return el;
+  // cmark percent-encodes the link: "#é" arrives as "#%C3%A9".
+  try { return findAnchor(decodeURIComponent(slug)); } catch (e) { return null; }
+}
+
 function scrollToAnchor(slug) {
-  let el = findAnchor(slug);
-  if (!el) {
-    // cmark percent-encodes the link: "#é" arrives as "#%C3%A9".
-    try { el = findAnchor(decodeURIComponent(slug)); } catch (e) {}
-  }
+  const el = findLinkTarget(slug);
   if (el) el.scrollIntoView({ behavior: 'smooth' });
 }
 
@@ -414,6 +476,8 @@ document.addEventListener('click', function(e) {
 
 window.addEventListener('scroll', function() {
   sendBridge('scrollPosition', { y: window.scrollY });
+  if (settleTimer) settle(); else chosenHeading = -1;
+  reportHeading();
 }, { passive: true });
 
 // ---- History stepping (while reviewing git versions) ----

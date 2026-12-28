@@ -22,6 +22,15 @@ final class MarkdownWebViewController: NSViewController {
     /// Whether the page has a formula in it, as of its last load or update.
     private(set) var pageHasMath = false
     var onPageUpdated: (() -> Void)?
+    /// The headings of the page and the current one, after a load or update.
+    var onOutline: (([OutlineHeading], Int?) -> Void)?
+    /// The reader has scrolled to another heading; nil is above the first.
+    var onCurrentHeading: ((Int?) -> Void)?
+
+    // See Printing.swift.
+    var isPrinting = false
+    var printingEnded: ((Bool) -> Void)?
+    var postponedByPrinting: (() -> Void)?
     /// Whether the < > , . and arrow keys step through the git history.
     var usesHistoryKeys = false { didSet { sendHistoryKeys() } }
     /// The other file in a comparison of two files, while it is shown.
@@ -146,6 +155,9 @@ final class MarkdownWebViewController: NSViewController {
         // Confined to the document's directory by LocalImagePolicy.
         imageHandler.documentDirectory = document.fileURL.deletingLastPathComponent()
         config.setURLSchemeHandler(imageHandler, forURLScheme: "mvimg")
+
+        // Code blocks, table headers and the colors of a comparison also on paper.
+        config.preferences.shouldPrintBackgrounds = true
 
         // Bridge
         config.userContentController.add(coordinator, name: "bridge")
@@ -372,6 +384,11 @@ final class MarkdownWebViewController: NSViewController {
             self?.pageHasMath = result as? Bool ?? false
             self?.onPageUpdated?()
         }
+        // The comparison page has no outline.
+        webView.evaluateJavaScript("typeof outline === 'function' ? outline() : null") { [weak self] result, _ in
+            let (headings, current) = OutlineHeading.parse(result)
+            self?.onOutline?(headings, current)
+        }
         offerRemoteImages()
     }
 
@@ -477,6 +494,10 @@ final class MarkdownWebViewController: NSViewController {
 
     func scrollToAnchor(_ slug: String) {
         webView.evaluateJavaScript("scrollToAnchor(\(PageBridge.jsString(slug)))", completionHandler: nil)
+    }
+
+    func scrollToHeading(_ index: Int) {
+        webView.evaluateJavaScript("scrollToHeading(\(index))", completionHandler: nil)
     }
 
     // Manual reload support (e.g. Cmd-R) so the user can force a re-render

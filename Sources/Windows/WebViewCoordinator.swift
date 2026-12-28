@@ -115,6 +115,10 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             if let y = payload["y"] as? Double {
                 vc.lastScrollY = y
             }
+        case "currentHeading":
+            if let index = payload["index"] as? Int {
+                vc.onCurrentHeading?(index >= 0 ? index : nil)
+            }
         case "historyStep":
             if let delta = payload["delta"] as? Int,
                let newWindow = payload["newWindow"] as? Bool {

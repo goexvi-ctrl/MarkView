@@ -85,6 +85,21 @@ autolinks, footnotes, and emoji. On top of that:
 The whole thing follows your system appearance, so it's light in the day and
 dark at night without you touching anything.
 
+## Outline
+
+**View ▸ Show Outline** (`⌃⌘S`), or the button at the left of the title bar,
+opens a sidebar with the document's headings. Click one to go there. The heading
+you are at stays marked as you scroll, and long parts can be folded away. New
+windows open with or without the outline, as you last left it.
+
+## Print and PDF
+
+**File ▸ Print…** (`⌘P`) prints what the window shows, and **File ▸ Export as
+PDF…** saves it as pages. Both use the light colors, wrap long lines of code, and
+ignore the window's zoom. Links to the web and within the document work in the
+PDF; links to files on your Mac are left out, as they would only reveal where
+the document is.
+
 ## Finding text
 
 `⌘F` opens a find bar. `⌘G` and `⇧⌘G` step forward and backward through the
@@ -114,6 +129,8 @@ Not sure what syntax MarkView understands? **Help ▸ Markdown Cheat Sheet**
 | --- | --- |
 | Open | `⌘O` |
 | Reload | `⌘R` |
+| Print | `⌘P` |
+| Show / hide outline | `⌃⌘S` |
 | Find | `⌘F` |
 | Find next / previous | `⌘G` / `⇧⌘G` |
 | Font size up / down / reset | `⌘=` / `⌘-` / `⌘0` |
@@ -143,6 +160,8 @@ single-window tabbed viewer.
   use Safari's logins, and relative images are not fetched.
 - The **ƒ(x)** button, there when a document has formulas, shows them as
   typed instead (remembered per document).
+- The list button shows the document's **outline**; tap a heading to go there.
+  The printer button (or `⌘P`) prints, and its sheet can share a PDF.
 - Pinch to zoom, or use the toolbar to change the font size (remembered
   per document), search the page (or press `⌘F` on a keyboard), and adjust
   settings. Web links open in

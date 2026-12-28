@@ -56,6 +56,17 @@ final class SettingsStore: ObservableObject {
         didSet { ud.set(openFilesInTabs, forKey: "openFilesInTabs") }
     }
 
+    /// Whether a new window has the outline sidebar: as it was last set in any.
+    @Published var showsOutline: Bool {
+        didSet { ud.set(showsOutline, forKey: "showsOutline") }
+    }
+
+    /// Width of the outline sidebar, as last dragged in any window.
+    var outlineWidth: Double {
+        get { max(150, ud.object(forKey: "outlineWidth") as? Double ?? 220) }
+        set { ud.set(newValue, forKey: "outlineWidth") }
+    }
+
     private init() {
         bodyFont           = ud.string(forKey: "bodyFont") ?? ""
         codeFont           = ud.string(forKey: "codeFont") ?? "SF Mono"
@@ -68,6 +79,7 @@ final class SettingsStore: ObservableObject {
         maxRecentDocuments = storedRecent > 0 ? storedRecent : 20
         showComparisonBanner = ud.bool(forKey: "showComparisonBanner")  // defaults to false
         openFilesInTabs      = ud.bool(forKey: "openFilesInTabs")       // defaults to false
+        showsOutline         = ud.bool(forKey: "showsOutline")          // defaults to false
     }
 
     // CSS font-family values

@@ -35,6 +35,7 @@ struct DocumentViewerView: View {
     @State private var typesetsMath: Bool
     @State private var bannerText: String?
     @State private var showSettings = false
+    @State private var showOutline = false
     @State private var linkedDocument: LinkedDocument?
 
     init(
@@ -109,6 +110,19 @@ struct DocumentViewerView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if !proxy.headings.isEmpty {
+                Button {
+                    showOutline = true
+                } label: {
+                    Label("Outline", systemImage: "list.bullet.indent")
+                }
+                .popover(isPresented: $showOutline) {
+                    OutlineList(headings: proxy.headings, current: proxy.currentHeading) { index in
+                        showOutline = false
+                        proxy.scrollToHeading(index)
+                    }
+                }
+            }
             Button {
                 proxy.presentFind()
             } label: {
@@ -130,6 +144,13 @@ struct DocumentViewerView: View {
             } label: {
                 Image(systemName: "textformat.size")
             }
+            Button {
+                proxy.printPage(title: fileURL?.deletingPathExtension().lastPathComponent ?? "Document")
+            } label: {
+                Label("Print", systemImage: "printer")
+            }
+            .keyboardShortcut("p", modifiers: .command)
+            .disabled(showSettings)
             Button {
                 showSettings = true
             } label: {
@@ -190,5 +211,34 @@ struct DocumentViewerView: View {
 
     private func showBanner(_ message: String) {
         withAnimation { bannerText = message }
+    }
+}
+
+/// The headings of a document, to jump to one.
+private struct OutlineList: View {
+    let headings: [OutlineHeading]
+    let current: Int?
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        let depths = OutlineHeading.depths(headings)
+        ScrollViewReader { list in
+            List(headings.indices, id: \.self) { index in
+                Button {
+                    onSelect(index)
+                } label: {
+                    Text(headings[index].title)
+                        .lineLimit(2)
+                        .fontWeight(index == current ? .semibold : .regular)
+                        .foregroundStyle(index == current ? Color.accentColor : Color.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, CGFloat(depths[index]) * 16)
+                }
+                .accessibilityAddTraits(index == current ? .isSelected : [])
+            }
+            .listStyle(.plain)
+            .onAppear { if let current { list.scrollTo(current, anchor: .center) } }
+        }
+        .frame(minWidth: 340, minHeight: 480)
     }
 }

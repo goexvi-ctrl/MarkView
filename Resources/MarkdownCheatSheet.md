@@ -358,6 +358,9 @@ You can include **Markdown** inside.
 | Increase font size | ⌘= |
 | Decrease font size | ⌘− |
 | Actual size | ⌘0 |
+| Print | ⌘P |
+| Export as PDF | File > Export as PDF… |
+| Show / hide outline | ⌃⌘S |
 | Settings | ⌘, |
 | Typeset formulas on / off | ⇧⌘M |
 | Cheat sheet | ⌘/ |
