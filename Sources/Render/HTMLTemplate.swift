@@ -11,7 +11,8 @@ enum HTMLTemplate {
         settings: SettingsStore,
         zoomFactor: Double,
         nonce: String,
-        math: Bool = true
+        math: Bool = true,
+        remoteImages: Bool
     ) -> String {
         // Load template from bundle (M3 wires the real path; stub inline for M1)
         let template = loadTemplate()
@@ -19,7 +20,7 @@ enum HTMLTemplate {
         // {{CSP}} first: it contains {{NONCE}}, filled in below. {{BODY}}
         // last, so placeholder text inside a document is left alone.
         return template
-            .replacingOccurrences(of: "{{CSP}}", with: contentSecurityPolicy)
+            .replacingOccurrences(of: "{{CSP}}", with: contentSecurityPolicy(remoteImages: remoteImages))
             .replacingOccurrences(of: "{{CSS_VARS}}", with: cssVars)
             .replacingOccurrences(of: "{{NONCE}}", with: nonce)
             .replacingOccurrences(of: "{{MATH}}", with: math ? "on" : "off")
@@ -32,21 +33,24 @@ enum HTMLTemplate {
     /// connections of any kind (connect-src), which is what keeps a script
     /// that slips past the sanitizer from sending anything off the machine;
     /// images from the bundle, mvimg: (local, see LocalImagePolicy), data:
-    /// and the web. Contains {{NONCE}}, replaced by the caller.
-    static let contentSecurityPolicy = [
-        "default-src 'none'",
-        "script-src asset: 'nonce-{{NONCE}}'",
-        "style-src asset: 'unsafe-inline'",
-        "img-src asset: mvimg: data: https: http:",
-        "font-src asset: data:",
-        "connect-src 'none'",
-        "media-src 'none'",
-        "object-src 'none'",
-        "frame-src 'none'",
-        "worker-src 'none'",
-        "base-uri 'none'",
-        "form-action 'none'",
-    ].joined(separator: "; ")
+    /// and, with `remoteImages`, the web. Fetching one tells its server that
+    /// the document was opened. Contains {{NONCE}}, replaced by the caller.
+    static func contentSecurityPolicy(remoteImages: Bool) -> String {
+        [
+            "default-src 'none'",
+            "script-src asset: 'nonce-{{NONCE}}'",
+            "style-src asset: 'unsafe-inline'",
+            "img-src asset: mvimg: data:" + (remoteImages ? " https: http:" : ""),
+            "font-src asset: data:",
+            "connect-src 'none'",
+            "media-src 'none'",
+            "object-src 'none'",
+            "frame-src 'none'",
+            "worker-src 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+        ].joined(separator: "; ")
+    }
 
     private static func loadTemplate() -> String {
         if let url = Bundle.main.url(forResource: "template", withExtension: "html", subdirectory: "WebAssets"),
@@ -107,7 +111,8 @@ enum HTMLTemplate {
         stats: String,
         settings: SettingsStore,
         zoomFactor: Double,
-        math: Bool
+        math: Bool,
+        remoteImages: Bool
     ) -> String {
         let cssVars = buildCSSVars(settings: settings, zoomFactor: zoomFactor)
         let leftEsc = MarkdownRenderer.htmlEscape(leftLabel)
@@ -115,7 +120,8 @@ enum HTMLTemplate {
         let statsEsc = MarkdownRenderer.htmlEscape(stats)
         // Only the page's own inline script carries this nonce.
         let scriptNonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-        let csp = contentSecurityPolicy.replacingOccurrences(of: "{{NONCE}}", with: scriptNonce)
+        let csp = contentSecurityPolicy(remoteImages: remoteImages)
+            .replacingOccurrences(of: "{{NONCE}}", with: scriptNonce)
 
         return """
         <!DOCTYPE html>

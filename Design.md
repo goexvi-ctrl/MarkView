@@ -233,22 +233,20 @@ Two classes of resource must load: the **document's own** relative files
   `webView.loadHTMLString(html, baseURL: documentDirectoryURL)` so the
   document's relative `![](images/x.png)` and `[doc](./other.md)` resolve
   against the file's own folder.
-- Enable file access from the file-scheme base by setting, on the
-  `WKWebViewConfiguration.preferences`,
-  `allowFileAccessFromFileURLs = true` and
-  `allowUniversalAccessFromFileURLs = true`. This is acceptable for a
-  Developer-ID (non-App-Store) build and lets relative file assets load.
+- `loadHTMLString` gives the page no read access to that folder, and
+  `allowFileAccessFromFileURLs` stays **off**: documents are untrusted. Local
+  images are rewritten to `mvimg://`, whose handler serves only image files from
+  the document's folder (`LocalImagePolicy`).
 - Serve bundled libraries through a custom `asset://` scheme handled by
   `AssetSchemeHandler` (reads from `Resources/WebAssets`). The template
   references e.g. `asset://vendor/katex.min.js`. Using a scheme handler keeps
   the libs origin-stable and avoids inlining megabytes of JS.
 
-**Fallback / App-Store-safe variant (documented, not used in v1):** route the
-document HTML *and* its local resources through the `asset://` handler with the
-real path encoded, instead of relying on the file-access prefs. Kept in the
-design so a future sandboxed build is a small change, not a rewrite.
-
-Remote images (`https://...`) load normally through the network.
+Remote images (`https://...`) load through the network, except in documents from
+ropend's spool: fetching one tells its server that the document was opened.
+There the page's Content-Security-Policy leaves the web out of `img-src`, and a
+banner offers to load the page again with it. The choice is per window and is
+not remembered. A comparison counts as received if either side is.
 
 ---
 
@@ -264,6 +262,9 @@ app takes the appropriate action.
 | `#fragment` only                            | `cancel`; tell JS to `scrollIntoView` the slug (smooth)               |
 | Local path/`file://` ending `.md`/`.markdown` | `cancel`; resolve against doc dir, hand to **OpenDocument** flow (new or existing window) |
 | Other local file (`.png`, `.pdf`, ...)      | `cancel`; `NSWorkspace.shared.open` (default app)                     |
+| Local script, program, or file of unknown type | `cancel`; show it in Finder, as opening it might run it            |
+| `file://` with a host, or any other scheme  | `cancel`; banner                                                      |
+| In a ropend document: any local file but Markdown in its own folder | `cancel`; banner                              |
 | `http`/`https`/`mailto`/`tel`               | `cancel`; `NSWorkspace.shared.open` (default browser/mail)            |
 | Anything unresolvable                        | `cancel`; show a transient banner ("file not found: ...")            |
 

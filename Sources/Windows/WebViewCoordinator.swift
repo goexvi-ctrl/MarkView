@@ -30,7 +30,7 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WK
 
         // All user-initiated navigations: classify and act
         guard let vc = viewController else { return .cancel }
-        let action = LinkClassifier.classify(url: url, documentURL: vc.document.fileURL)
+        let action = vc.classify(link: url)
         handleLinkAction(action, from: vc)
         return .cancel
     }
@@ -45,7 +45,10 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             NSWorkspace.shared.open(url)
         case .openWithDefaultApp(let url):
             NSWorkspace.shared.open(url)
-        case .notFound(let message):
+        case .showInFinder(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            showTransientBanner("\(url.lastPathComponent) is shown in Finder: opening it might run it.", in: vc.view.window)
+        case .notFound(let message), .refused(let message):
             showTransientBanner(message, in: vc.view.window)
         }
     }
@@ -90,7 +93,7 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 if href.hasPrefix("#") {
                     vc.scrollToAnchor(String(href.dropFirst()))
                 } else if let url = URL(string: href, relativeTo: vc.document.fileURL)?.standardized {
-                    let action = LinkClassifier.classify(url: url, documentURL: vc.document.fileURL)
+                    let action = vc.classify(link: url)
                     handleLinkAction(action, from: vc)
                 }
             }

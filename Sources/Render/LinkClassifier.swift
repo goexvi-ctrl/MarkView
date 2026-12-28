@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // Classifies a navigation URL into a LinkAction.
 // Pure function with no side effects; fully unit-testable.
@@ -6,13 +7,21 @@ enum LinkAction {
     case anchor(String)             // #fragment -> scroll in current doc
     case openMarkdown(URL)          // local .md/.markdown -> open/raise window
     case openWithDefaultApp(URL)    // local non-markdown file -> NSWorkspace
+    case showInFinder(URL)          // local file that opening might run
     case openExternal(URL)          // http/https/mailto/etc -> browser/mail
     case notFound(String)           // path could not be resolved to an existing file
+    case refused(String)            // not opened, for safety; the text says why
 }
 
 enum LinkClassifier {
 
-    static func classify(url: URL, documentURL: URL) -> LinkAction {
+    /// `received`: the document came from another computer. Paths in it name
+    /// files there, and a click must not open or launch what happens to be at
+    /// the same place here. Only Markdown files that came with it are opened.
+    static func classify(url: URL, documentURL: URL, received: Bool) -> LinkAction {
+        // A relative link must keep the folder it is relative to: URLComponents
+        // and url.path know nothing of a baseURL.
+        let url = url.absoluteURL
         let raw = url.absoluteString
 
         // Fragment-only string (#heading) — shouldn't normally reach here
@@ -47,6 +56,16 @@ enum LinkClassifier {
             return .openExternal(url)
         }
 
+        // Only files are left. By scheme, not by whether the path exists here:
+        // smb://host/etc/hosts and file://host/etc/hosts do have such a path,
+        // and "//host/etc/hosts" in a document becomes the second.
+        guard scheme.isEmpty || scheme == "file" else {
+            return .refused("Links of the type \(scheme): are not opened.")
+        }
+        if let host = url.host(percentEncoded: false), !host.isEmpty, host.lowercased() != "localhost" {
+            return .refused("Links to files on another computer (\(host)) are not opened.")
+        }
+
         // Resolve local file URL
         let resolved: URL
         if url.isFileURL {
@@ -68,9 +87,32 @@ enum LinkClassifier {
         }
 
         let ext = resolved.pathExtension.lowercased()
-        if ext == "md" || ext == "markdown" {
-            return .openMarkdown(resolved)
+        let isMarkdown = ext == "md" || ext == "markdown"
+
+        if received {
+            let folder = LocalImagePolicy.realPath(documentURL.deletingLastPathComponent())
+            guard isMarkdown, LocalImagePolicy.isInside(LocalImagePolicy.realPath(resolved), root: folder) else {
+                return .refused("Not opened: \(resolved.lastPathComponent). This document came from another "
+                    + "computer, and the link is to a file on this one.")
+            }
         }
-        return .openWithDefaultApp(resolved)
+
+        if isMarkdown { return .openMarkdown(resolved) }
+        return isSafeToOpen(resolved) ? .openWithDefaultApp(resolved) : .showInFinder(resolved)
+    }
+
+    /// Whether opening the file only shows it. A document may lie in a cloned
+    /// repository beside a setup.command, and one click must not run that.
+    /// Scripts count as programs: terminal apps run them. An unknown type does
+    /// too, as macOS knows none for screen savers and the like.
+    static func isSafeToOpen(_ file: URL) -> Bool {
+        let sourceUnknownToMacOS = ["go", "rs", "tex"]
+        if sourceUnknownToMacOS.contains(file.pathExtension.lowercased()) { return true }
+        guard let type = try? file.resourceValues(forKeys: [.contentTypeKey]).contentType else { return false }
+        if type == .data { return true }  // no extension, and not executable
+        let shown: [UTType] = [.text, .image, .audiovisualContent, .compositeContent, .spreadsheet,
+                               .presentation, .folder]
+        let run: [UTType] = [.script, .executable, .application, .package]
+        return shown.contains { type.conforms(to: $0) } && !run.contains { type.conforms(to: $0) }
     }
 }

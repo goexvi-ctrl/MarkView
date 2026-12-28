@@ -118,11 +118,13 @@ extension MarkdownWebViewController {
     func showBanner(_ message: String,
                     style: BannerStyle = .warning,
                     autoDismiss: Bool = true,
-                    action: (title: String, handler: () -> Void)? = nil) {
+                    action: (title: String, handler: () -> Void)? = nil,
+                    onClose: (() -> Void)? = nil) {
         dismissBanner()
 
         let banner = InfoBannerView(message: message, style: style, action: action) { [weak self] in
             self?.dismissBanner()
+            onClose?()
         }
         banner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(banner)

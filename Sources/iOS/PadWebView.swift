@@ -178,7 +178,7 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
                     guard let self, self.nonce == newNonce else { return }
                     let html = HTMLTemplate.build(
                         body: body, settings: SettingsStore.shared,
-                        zoomFactor: zoom, nonce: newNonce, math: math
+                        zoomFactor: zoom, nonce: newNonce, math: math, remoteImages: true
                     )
                     self.webView?.loadHTMLString(html, baseURL: baseDir)
                 }
@@ -192,7 +192,7 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
             } ?? rendered
             let html = HTMLTemplate.build(
                 body: body, settings: SettingsStore.shared,
-                zoomFactor: zoom, nonce: newNonce, math: math
+                zoomFactor: zoom, nonce: newNonce, math: math, remoteImages: true
             )
             webView.loadHTMLString(html, baseURL: baseDir)
         }
@@ -219,7 +219,7 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
             return .allow
         }
         let docURL = documentURL ?? URL(fileURLWithPath: "/untitled.md")
-        handle(action: LinkClassifier.classify(url: url, documentURL: docURL))
+        handle(action: LinkClassifier.classify(url: url, documentURL: docURL, received: false))
         return .cancel
     }
 
@@ -238,6 +238,7 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
     }
 
     // MARK: - Link actions
+    // `received` is false throughout: ropend runs only on the Mac.
 
     private func handle(action: LinkAction) {
         switch action {
@@ -247,9 +248,9 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
             onEvent(.openMarkdown(url))
         case .openExternal(let url):
             UIApplication.shared.open(url)
-        case .openWithDefaultApp(let url):
+        case .openWithDefaultApp(let url), .showInFinder(let url):
             onEvent(.banner("Only Markdown and text files can be opened here (\(url.lastPathComponent))."))
-        case .notFound(let message):
+        case .notFound(let message), .refused(let message):
             onEvent(.banner(message))
         }
     }
@@ -278,7 +279,7 @@ final class PadWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHa
                 } else {
                     let docURL = documentURL ?? URL(fileURLWithPath: "/untitled.md")
                     if let url = URL(string: href, relativeTo: docURL)?.standardized {
-                        handle(action: LinkClassifier.classify(url: url, documentURL: docURL))
+                        handle(action: LinkClassifier.classify(url: url, documentURL: docURL, received: false))
                     }
                 }
             }

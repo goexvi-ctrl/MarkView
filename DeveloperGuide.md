@@ -219,7 +219,8 @@ and does not appear when a real app calls `UIApplication.open`.
   fenced code.
 - Raw HTML in documents is sanitized with a GitHub-style allowlist unless
   the user has enabled "Allow unsafe HTML" in settings. Documents in
-  ropend's spool are always sanitized.
+  ropend's spool are always sanitized, load no remote images until the user
+  asks for them, and cannot link to files on this Mac.
 - Relative image paths resolve against the document's directory. On iPad
   this is subject to sandboxing: a document opened in place from another
   app's container cannot load sibling files.

@@ -219,7 +219,6 @@ final class DocumentWindowController: NSWindowController {
         accessory.view = container
         accessory.layoutAttribute = .trailing
         window?.addTitlebarAccessoryViewController(accessory)
-        accessory.isHidden = true
         mathAccessory = accessory
         updateMathButton()
     }
@@ -230,7 +229,8 @@ final class DocumentWindowController: NSWindowController {
     }
 
     private func updateMathButton() {
-        mathAccessory?.isHidden = !canToggleMath
+        // The view: the controller's own isHidden has no effect at this edge.
+        mathAccessory?.view.isHidden = !canToggleMath
         mathButton?.state = typesetsMath ? .on : .off
         mathButton?.contentTintColor = typesetsMath ? .controlAccentColor : .secondaryLabelColor
         mathButton?.toolTip = typesetsMath
@@ -249,7 +249,7 @@ final class DocumentWindowController: NSWindowController {
 
     /// Renders what the window shows again: the document, a historical
     /// revision of it, or a comparison.
-    private func rerender() {
+    func rerender() {
         if fileComparison != nil {
             refreshFileComparison()
         } else if let (left, right) = comparisonVersions {
@@ -632,11 +632,14 @@ final class DocumentWindowController: NSWindowController {
         leftLabel: String,
         rightLabel: String,
         leftFileType: MarkdownDocument.FileType,
-        rightFileType: MarkdownDocument.FileType
+        rightFileType: MarkdownDocument.FileType,
+        rightURL: URL? = nil
     ) async -> (html: String, stats: String) {
         // Respect the user's sanitizer setting; the injected diff markup
         // (del/ins/span/div with class) survives the GitHub-style allowlist.
-        let allowUnsafe = SettingsStore.shared.allowsUnsafeHTML(in: markdownDocument.directoryURL)
+        // Both sides must qualify: they share a page.
+        let allowUnsafe = [markdownDocument.fileURL, rightURL].compactMap { $0?.deletingLastPathComponent() }
+            .allSatisfy { SettingsStore.shared.allowsUnsafeHTML(in: $0) }
         let math = typesetsMath
 
         // The diff annotation and the two cmark renders are CPU-bound and don't
@@ -659,7 +662,8 @@ final class DocumentWindowController: NSWindowController {
             stats: stats,
             settings: SettingsStore.shared,
             zoomFactor: self.zoomFactor,
-            math: math
+            math: math,
+            remoteImages: webViewController?.allowsRemoteImages(comparedWith: rightURL) ?? false
         )
         return (html, stats)
     }
@@ -765,7 +769,8 @@ final class DocumentWindowController: NSWindowController {
             leftLabel: leftLabel,
             rightLabel: rightLabel,
             leftFileType: leftFileType,
-            rightFileType: rightFileType
+            rightFileType: rightFileType,
+            rightURL: rightURL
         )
 
         await MainActor.run { [weak self] in
@@ -792,7 +797,7 @@ final class DocumentWindowController: NSWindowController {
             }
 
             self.window?.title = "\(self.markdownDocument.displayTitle) — compare \(leftLabel) vs \(rightLabel)"
-            self.webViewController?.loadComparisonHTML(html, baseURL: baseURL)
+            self.webViewController?.loadComparisonHTML(html, baseURL: baseURL, comparedURL: rightURL)
 
             if SettingsStore.shared.showComparisonBanner {
                 self.webViewController?.showBanner(
@@ -875,11 +880,12 @@ final class DocumentWindowController: NSWindowController {
                     leftLabel: state.leftLabel,
                     rightLabel: state.rightLabel,
                     leftFileType: self.markdownDocument.fileType,
-                    rightFileType: rightType
+                    rightFileType: rightType,
+                    rightURL: state.rightURL
                 )
 
                 let base = state.leftURL.deletingLastPathComponent()
-                self.webViewController?.loadComparisonHTML(html, baseURL: base)
+                self.webViewController?.loadComparisonHTML(html, baseURL: base, comparedURL: state.rightURL)
 
                 self.restoreComparisonScrollsAfterLoad(left: leftY, right: rightY)
             }

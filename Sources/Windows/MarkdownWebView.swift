@@ -24,6 +24,14 @@ final class MarkdownWebViewController: NSViewController {
     var onPageUpdated: (() -> Void)?
     /// Whether the < > , . and arrow keys step through the git history.
     var usesHistoryKeys = false { didSet { sendHistoryKeys() } }
+    /// The other file in a comparison of two files, while it is shown.
+    private var comparedURL: URL?
+    /// Images from the web tell their server that the document was opened, so
+    /// a received document gets them only if the user says so, per window.
+    private var userAllowedRemoteImages = false
+    private var userDeclinedRemoteImages = false
+    /// Whether the page's Content-Security-Policy lets it load them.
+    private var pageAllowsRemoteImages = true
     /// "Allow unsafe HTML" as it was for the last render.
     private var renderedUnsafeHTML = false
     // The coordinator validates incoming bridge messages against the page's nonce.
@@ -233,8 +241,11 @@ final class MarkdownWebViewController: NSViewController {
     /// Loads a fully synthetic side-by-side comparison HTML page.
     /// Used for git version diff surfaces; the HTML is self-contained (headers + two
     /// pre-rendered bodies) and does not go through the normal single-document template.
-    func loadComparisonHTML(_ html: String, baseURL: URL) {
+    /// `comparedURL` is the second file, if it is not another version of this one.
+    func loadComparisonHTML(_ html: String, baseURL: URL, comparedURL: URL? = nil) {
         hasInitialContentLoaded = false
+        self.comparedURL = comparedURL
+        pageAllowsRemoteImages = allowsRemoteImages(comparedWith: comparedURL)
         imageHandler.documentDirectory = document.fileURL.deletingLastPathComponent()
         webView.loadHTMLString(html, baseURL: baseURL)
     }
@@ -243,6 +254,42 @@ final class MarkdownWebViewController: NSViewController {
     /// normal document (or historical) reload immediately after.
     func exitComparisonView() {
         // Nothing special to unwind yet (no override state); the caller reloads content.
+    }
+
+    // MARK: - Documents from other computers
+
+    private func isReceived(comparedWith other: URL?) -> Bool {
+        [document.fileURL, other].compactMap { $0?.deletingLastPathComponent() }
+            .contains { LocalImagePolicy.isInRopendSpool($0) }
+    }
+
+    func classify(link: URL) -> LinkAction {
+        LinkClassifier.classify(
+            url: link, documentURL: document.fileURL, received: isReceived(comparedWith: comparedURL))
+    }
+
+    func allowsRemoteImages(comparedWith other: URL?) -> Bool {
+        userAllowedRemoteImages || !isReceived(comparedWith: other)
+    }
+
+    /// Offers to load the images from the web that the page was not allowed to.
+    private func offerRemoteImages() {
+        guard !pageAllowsRemoteImages, !userDeclinedRemoteImages else { return }
+        let hasSome = "Array.from(document.images).some(i => /^https?:/i.test(i.src))"
+        webView.evaluateJavaScript(hasSome) { [weak self] result, _ in
+            guard let self, result as? Bool == true, !self.pageAllowsRemoteImages else { return }
+            self.showBanner(
+                "Images from the web were not loaded: they could tell the sender that you opened this document.",
+                style: .info, autoDismiss: false,
+                action: ("Load Images", { [weak self] in self?.loadRemoteImages() }),
+                onClose: { [weak self] in self?.userDeclinedRemoteImages = true })
+        }
+    }
+
+    func loadRemoteImages() {
+        userAllowedRemoteImages = true
+        dismissBanner()
+        if let owner = owningDocumentWindowController { owner.rerender() } else { rerender() }
     }
 
     /// Renders the document again after a change in how, keeping the place.
@@ -256,7 +303,11 @@ final class MarkdownWebViewController: NSViewController {
         let math     = typesetsMath
         let baseDir  = doc.fileURL.deletingLastPathComponent()
         let unsafe   = SettingsStore.shared.allowsUnsafeHTML(in: baseDir)
-        let isUpdate = hasInitialContentLoaded
+        comparedURL = nil
+        // The policy on images is part of the page: a change needs a new one.
+        let remoteImages = allowsRemoteImages(comparedWith: nil)
+        let isUpdate = hasInitialContentLoaded && pageAllowsRemoteImages == remoteImages
+        pageAllowsRemoteImages = remoteImages
         page.begin(updatingInPlace: isUpdate)
         let generation = page.generation
         renderedUnsafeHTML = unsafe
@@ -293,7 +344,8 @@ final class MarkdownWebViewController: NSViewController {
         // images/links correctly.
         let baseURL = document.fileURL.deletingLastPathComponent()
         let html = updatingInPlace ? nil : HTMLTemplate.build(
-            body: body, settings: SettingsStore.shared, zoomFactor: currentZoom, nonce: nonce, math: math)
+            body: body, settings: SettingsStore.shared, zoomFactor: currentZoom, nonce: nonce, math: math,
+            remoteImages: pageAllowsRemoteImages)
         if DebugFlags.dumpHTML {
             debugDumpHTML(fullHTML: html, bodyFragment: body, sourceURL: document.fileURL)
         }
@@ -320,6 +372,7 @@ final class MarkdownWebViewController: NSViewController {
             self?.pageHasMath = result as? Bool ?? false
             self?.onPageUpdated?()
         }
+        offerRemoteImages()
     }
 
     private func sendHistoryKeys() {

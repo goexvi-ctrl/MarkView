@@ -76,7 +76,7 @@ struct SettingsPreviewView: NSViewRepresentable {
     @MainActor
     private func loadPreview(into webView: WKWebView) {
         let body = MarkdownRenderer.renderMarkdown(previewMarkdown)
-        let html = HTMLTemplate.build(body: body, settings: settings, zoomFactor: 1.0, nonce: "preview")
+        let html = HTMLTemplate.build(body: body, settings: settings, zoomFactor: 1.0, nonce: "preview", remoteImages: false)
         webView.loadHTMLString(html, baseURL: nil)
     }
 

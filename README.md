@@ -56,11 +56,15 @@ Links do what a documentation reader should:
 - A link to another local Markdown file opens that file in its own MarkView
   window.
 - Anything else — a web URL, a PDF, an image — is handed to whatever app
-  normally opens it.
+  normally opens it. Scripts and programs are shown in Finder instead, so one
+  click cannot run them.
+- In a document that `ropend` received from another computer, links to files on
+  this one are not opened.
 
 Images work too, including ones referenced by a relative path next to the
 document. Remote images load over the network; local ones are read straight off
-disk.
+disk. In a document from `ropend`, remote images wait until you click **Load
+Images**, because fetching them could tell the sender that you opened it.
 
 ## What it renders
 
