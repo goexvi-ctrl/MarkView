@@ -22,7 +22,7 @@ enum HTMLSanitizer {
     ]
 
     private static let allowedAttributes: [String: Set<String>] = [
-        "a":       ["href", "title", "rel", "class", "id"],
+        "a":       ["href", "title", "rel", "class", "id", "name"],
         "img":     ["src", "alt", "title", "width", "height"],
         "th":      ["align"],
         "td":      ["align"],
@@ -51,11 +51,15 @@ enum HTMLSanitizer {
         case ("section", "class"): return { $0 == "footnotes" }
         case ("sup", "class"):     return { $0 == "footnote-ref" }
         case ("a", "class"):       return { $0 == "footnote-backref" }
-        case ("a", "id"):          return { $0.hasPrefix("fnref-") }
         case ("li", "id"):         return { $0.hasPrefix("fn-") }
         default:                   return nil
         }
     }
+
+    /// Goes before the id or name of an anchor the document defines itself
+    /// (<a id="x">), as on GitHub, so that it cannot be taken for one of the
+    /// page's own ids. scrollToAnchor in app.js looks for it.
+    static let anchorPrefix = "user-content-"
 
     // MARK: - Sanitize
 
@@ -219,6 +223,11 @@ enum HTMLSanitizer {
             if let wanted = allowedToken(tag: tagName, key: key) {
                 value = value.split(whereSeparator: \.isWhitespace).filter(wanted).joined(separator: " ")
                 if value.isEmpty { continue }
+            }
+            // cmark's own footnote ids stay as they are.
+            if tagName == "a", key == "name" || (key == "id" && !value.hasPrefix("fnref-")) {
+                if value.isEmpty { continue }
+                value = anchorPrefix + value
             }
             if value.isEmpty {
                 out += " \(key)"

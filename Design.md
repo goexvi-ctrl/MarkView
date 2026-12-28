@@ -162,6 +162,10 @@ Implemented in `app.js` on load (simplest, matches GitHub), with the same
 logic available in `HeadingSlugger.swift` for tests and for resolving incoming
 fragment links.
 
+Anchors the document defines itself (`<a id="x">`, `<a name="x">`) keep their id
+or name with the prefix `user-content-`, as on GitHub, so that they cannot clash
+with the page's own ids. `scrollToAnchor` looks for the prefixed form first.
+
 ### 5.3 Math (KaTeX)
 - Bundle KaTeX + its auto-render extension.
 - After each (re)load, run auto-render with delimiters:

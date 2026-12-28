@@ -229,11 +229,52 @@ struct SanitizerReviewTests {
         ("<code class=\"language-c++ evil\">", "<code class=\"language-c++\">"),
         ("<code class=\"evil\">", "<code>"),
         ("<li id=\"content\">", "<li>"),
-        ("<a id=\"content\" class=\"code-toolbar\">", "<a>"),
+        ("<a id=\"fnref-1\" class=\"code-toolbar\">", "<a id=\"fnref-1\">"),
         ("<sup class=\"footnote-ref\">", "<sup class=\"footnote-ref\">"),
     ])
     func tokens(input: String, expected: String) {
         #expect(HTMLSanitizer.sanitize(input) == expected)
+    }
+}
+
+@Suite("Anchors defined in the document")
+struct AnchorTests {
+
+    @Test("Their ids are kept, but cannot be the page's own", arguments: [
+        ("<a id=\"D241\"></a>", "<a id=\"user-content-D241\"></a>"),
+        ("<a name='top'>", "<a name=\"user-content-top\">"),
+        ("<a id=\"content\">", "<a id=\"user-content-content\">"),
+        ("<a id=\"\">", "<a>"),
+        ("<a id='\" onclick=x'>", "<a id=\"user-content-&quot; onclick=x\">"),
+    ])
+    func ids(input: String, expected: String) {
+        #expect(HTMLSanitizer.sanitize(input) == expected)
+    }
+
+    @Test("The page finds them", arguments: [
+        ("D241", "user-content-D241"), ("top", "name:user-content-top"),
+        ("content", "user-content-content"), ("a-heading", "a-heading"),
+        ("%C3%A9", "user-content-\u{E9}"), ("100%", "none"), ("missing", "none"),
+    ])
+    func lookup(slug: String, expected: String) throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let app = try String(contentsOf: root.appendingPathComponent("Resources/WebAssets/app.js"), encoding: .utf8)
+        let start = try #require(app.range(of: "function findAnchor(")).lowerBound
+        let end = try #require(app.range(of: "// ---- Settings update ----")).lowerBound
+        let js = try #require(JSContext())
+        js.evaluateScript("""
+            var got = 'none';
+            function element(id) { return { scrollIntoView: function() { got = id; } }; }
+            var ids = ['user-content-D241', 'content', 'user-content-content', 'a-heading', 'user-content-\u{E9}'];
+            var document = {
+              getElementById: function(id) { return ids.indexOf(id) < 0 ? null : element(id); },
+              getElementsByName: function(n) { return n === 'user-content-top' ? [element('name:' + n)] : []; }
+            };
+            """)
+        js.evaluateScript(String(app[start..<end]))
+        js.evaluateScript("scrollToAnchor(\(PageBridge.jsString(slug)))")
+        #expect(js.exception == nil)
+        #expect(js.objectForKeyedSubscript("got").toString() == expected)
     }
 }
 
