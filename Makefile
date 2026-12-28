@@ -32,6 +32,8 @@ build:
 		build
 
 install:
+	@test -x "$(BUILT_APP)/Contents/MacOS/MarkView" || \
+		{ echo 'No built app in $(BUILD_DIR): run "make build" first.' >&2; exit 1; }
 	sudo rm -rf "$(INSTALLED_APP)"
 	sudo cp -R "$(BUILT_APP)" "$(INSTALLED_APP)"
 	sudo $(LSREGISTER) -f "$(INSTALLED_APP)"
