@@ -197,6 +197,7 @@ extension MarkdownWebViewController {
             bar.topAnchor.constraint(equalTo: topAnchor),
         ])
         findBar = bar
+        updateFindBarScrollPadding()
         bar.focusField()
     }
 
@@ -206,8 +207,19 @@ extension MarkdownWebViewController {
         guard let bar = findBar else { return }
         findBar = nil
         bar.removeFromSuperview()
+        updateFindBarScrollPadding()
         webView.evaluateJavaScript("markviewClearFind()", completionHandler: nil)
         view.window?.makeFirstResponder(webView)
+    }
+
+    /// The bar covers the top of the page. Tell the page how much, so that
+    /// scrolling to a link's target stops below the bar and not behind it.
+    /// A new page starts without this, so it is called after each load too.
+    /// (Plain DOM code: the comparison page does not load app.js.)
+    func updateFindBarScrollPadding() {
+        let covered = findBar == nil ? 0 : FindBarView.barHeight
+        webView.evaluateJavaScript(
+            "document.documentElement.style.scrollPaddingTop = '\(covered)px'", completionHandler: nil)
     }
 
     /// Cmd-G: next match (opens the bar if it is closed).
