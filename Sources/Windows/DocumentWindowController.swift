@@ -755,7 +755,7 @@ final class DocumentWindowController: NSWindowController {
 
     /// The page for two texts side by side. `rightURL` is the file on the right,
     /// if it is not another version of this one.
-    private func buildComparisonHTML(
+    private func buildComparison(
         leftText: String,
         rightText: String,
         leftLabel: String,
@@ -763,7 +763,7 @@ final class DocumentWindowController: NSWindowController {
         leftFileType: MarkdownDocument.FileType,
         rightFileType: MarkdownDocument.FileType,
         rightURL: URL? = nil
-    ) async -> String {
+    ) async -> ComparisonPage {
         // Both sides must qualify for unsafe HTML: they share a page.
         let allowUnsafe = [markdownDocument.fileURL, rightURL].compactMap { $0?.deletingLastPathComponent() }
             .allSatisfy { SettingsStore.shared.allowsUnsafeHTML(in: $0) }
@@ -781,7 +781,8 @@ final class DocumentWindowController: NSWindowController {
             math: math
         )
 
-        return HTMLTemplate.buildComparison(
+        let nonce = PageLoad.newNonce()
+        let html = HTMLTemplate.buildComparison(
             leftBody: leftBody,
             rightBody: rightBody,
             leftLabel: leftLabel,
@@ -789,9 +790,11 @@ final class DocumentWindowController: NSWindowController {
             stats: stats,
             settings: SettingsStore.shared,
             zoomFactor: self.zoomFactor,
+            nonce: nonce,
             math: math,
             remoteImages: webViewController?.allowsRemoteImages(comparedWith: rightURL) ?? false
         )
+        return ComparisonPage(html: html, nonce: nonce)
     }
 
     /// Renders both sides, each in a task of its own, and marks the differences.
@@ -844,7 +847,7 @@ final class DocumentWindowController: NSWindowController {
             let leftLabel = "\(left.shortSha) — \(left.subject)"
             let rightLabel = right.isWorkingTree ? "Working tree (current on disk)" : "\(right.shortSha) — \(right.subject)"
 
-            let html = await buildComparisonHTML(
+            let page = await buildComparison(
                 leftText: leftText,
                 rightText: rightText,
                 leftLabel: leftLabel,
@@ -857,7 +860,7 @@ final class DocumentWindowController: NSWindowController {
                 guard let self else { return }
                 self.comparisonVersions = (left, right)
                 self.window?.title = "\(self.markdownDocument.displayTitle) — compare \(left.shortSha) vs \(right.shortSha)"
-                self.webViewController?.loadComparisonHTML(html, baseURL: self.markdownDocument.fileURL.deletingLastPathComponent())
+                self.webViewController?.loadComparison(page, baseURL: self.markdownDocument.fileURL.deletingLastPathComponent())
 
                 if showBanner && SettingsStore.shared.showComparisonBanner {
                     self.webViewController?.showBanner(
@@ -894,7 +897,7 @@ final class DocumentWindowController: NSWindowController {
         rightFileType: MarkdownDocument.FileType,
         rightURL: URL
     ) async {
-        let html = await buildComparisonHTML(
+        let page = await buildComparison(
             leftText: leftText,
             rightText: rightText,
             leftLabel: leftLabel,
@@ -928,7 +931,7 @@ final class DocumentWindowController: NSWindowController {
             }
 
             self.window?.title = "\(self.markdownDocument.displayTitle) — compare \(leftLabel) vs \(rightLabel)"
-            self.webViewController?.loadComparisonHTML(html, baseURL: baseURL, comparedURL: rightURL)
+            self.webViewController?.loadComparison(page, baseURL: baseURL, comparedURL: rightURL)
 
             if SettingsStore.shared.showComparisonBanner {
                 self.webViewController?.showBanner(
@@ -1005,7 +1008,7 @@ final class DocumentWindowController: NSWindowController {
 
                 guard let rText = rightText else { return }
 
-                let html = await self.buildComparisonHTML(
+                let page = await self.buildComparison(
                     leftText: leftText,
                     rightText: rText,
                     leftLabel: state.leftLabel,
@@ -1016,7 +1019,7 @@ final class DocumentWindowController: NSWindowController {
                 )
 
                 let base = state.leftURL.deletingLastPathComponent()
-                self.webViewController?.loadComparisonHTML(html, baseURL: base, comparedURL: state.rightURL)
+                self.webViewController?.loadComparison(page, baseURL: base, comparedURL: state.rightURL)
 
                 self.restoreComparisonScrollsAfterLoad(left: leftY, right: rightY)
             }

@@ -30,11 +30,8 @@ struct SlugTests {
 
     @Test("The page gives the same")
     func page() throws {
-        let app = try asset("app.js")
-        let start = try #require(app.range(of: "function makeSlugger(")).lowerBound
-        let end = try #require(app.range(of: "function assignHeadingSlugs(")).lowerBound
         let js = try #require(JSContext())
-        js.evaluateScript(String(app[start..<end]))
+        js.evaluateScript(try asset("shared.js"))
         js.setObject(Self.headings, forKeyedSubscript: "headings" as NSString)
         let got = js.evaluateScript("const slug = makeSlugger(); Array.from(headings).map(h => slug(h))")
         #expect(js.exception == nil)

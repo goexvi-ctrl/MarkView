@@ -258,7 +258,9 @@ struct AnchorTests {
     ])
     func lookup(slug: String, expected: String) throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let app = try String(contentsOf: root.appendingPathComponent("Resources/WebAssets/app.js"), encoding: .utf8)
+            .appendingPathComponent("Resources/WebAssets")
+        let shared = try String(contentsOf: root.appendingPathComponent("shared.js"), encoding: .utf8)
+        let app = try String(contentsOf: root.appendingPathComponent("app.js"), encoding: .utf8)
         let start = try #require(app.range(of: "function findAnchor(")).lowerBound
         let end = try #require(app.range(of: "// ---- Settings update ----")).lowerBound
         let js = try #require(JSContext())
@@ -271,6 +273,7 @@ struct AnchorTests {
               getElementsByName: function(n) { return n === 'user-content-top' ? [element('name:' + n)] : []; }
             };
             """)
+        js.evaluateScript(shared)
         js.evaluateScript(String(app[start..<end]))
         js.evaluateScript("scrollToAnchor(\(PageBridge.jsString(slug)))")
         #expect(js.exception == nil)

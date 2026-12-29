@@ -1,37 +1,8 @@
-/* MarkView app.js - bridge, slug assignment, code controls, zoom, render pipeline */
+/* MarkView app.js - heading ids, code controls, zoom, render pipeline */
 'use strict';
 
-// ---- Bridge helpers ----
-
-function sendBridge(type, payload) {
-  if (typeof window.webkit === 'undefined') return;
-  window.webkit.messageHandlers.bridge.postMessage({
-    nonce: BRIDGE_NONCE,
-    type: type,
-    payload: payload || {}
-  });
-}
-
-// ---- Heading slug assignment (GitHub algorithm) ----
-// Must run before Mermaid and highlight.js. HeadingSlugger.swift is the same
-// algorithm; the tests compare the two.
-
-function makeSlugger() {
-  const used = new Map();  // slug -> last number appended to it
-  return function(text) {
-    const base = text.toLowerCase()
-      .replace(/\s/g, ' ')
-      .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '')
-      .replace(/ /g, '-');
-    let slug = base;
-    while (used.has(slug)) {
-      used.set(base, used.get(base) + 1);
-      slug = base + '-' + used.get(base);
-    }
-    used.set(slug, 0);
-    return slug;
-  };
-}
+// ---- Heading slug assignment ----
+// Must run before Mermaid and highlight.js. makeSlugger is in shared.js.
 
 function assignHeadingSlugs() {
   const slug = makeSlugger();
@@ -260,10 +231,7 @@ function findAnchor(slug) {
 }
 
 function findLinkTarget(slug) {
-  const el = findAnchor(slug);
-  if (el) return el;
-  // cmark percent-encodes the link: "#é" arrives as "#%C3%A9".
-  try { return findAnchor(decodeURIComponent(slug)); } catch (e) { return null; }
+  return findDecoded(slug, findAnchor);
 }
 
 function scrollToAnchor(slug) {

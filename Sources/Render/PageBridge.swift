@@ -28,7 +28,19 @@ struct PageLoad {
         if !updatingInPlace { nonce = Self.newNonce() }
     }
 
-    private static func newNonce() -> String {
+    /// For a page that was made before, with this nonce in it.
+    mutating func begin(nonce: String) {
+        generation += 1
+        self.nonce = nonce
+    }
+
+    static func newNonce() -> String {
         UUID().uuidString.replacingOccurrences(of: "-", with: "")
     }
+}
+
+/// The page of a comparison, and the nonce in it.
+struct ComparisonPage {
+    let html: String
+    let nonce: String
 }

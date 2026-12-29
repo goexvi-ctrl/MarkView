@@ -254,13 +254,14 @@ final class MarkdownWebViewController: NSViewController {
     /// Used for git version diff surfaces; the HTML is self-contained (headers + two
     /// pre-rendered bodies) and does not go through the normal single-document template.
     /// `comparedURL` is the second file, if it is not another version of this one.
-    func loadComparisonHTML(_ html: String, baseURL: URL, comparedURL: URL? = nil) {
+    func loadComparison(_ comparison: ComparisonPage, baseURL: URL, comparedURL: URL? = nil) {
         hasInitialContentLoaded = false
+        page.begin(nonce: comparison.nonce)
         self.comparedURL = comparedURL
         pageAllowsRemoteImages = allowsRemoteImages(comparedWith: comparedURL)
         imageHandler.documentDirectory = document.fileURL.deletingLastPathComponent()
         imageHandler.comparedDirectory = comparedURL?.deletingLastPathComponent()
-        webView.loadHTMLString(html, baseURL: baseURL)
+        webView.loadHTMLString(comparison.html, baseURL: baseURL)
     }
 
     /// Called when leaving a comparison view; the caller will typically trigger a

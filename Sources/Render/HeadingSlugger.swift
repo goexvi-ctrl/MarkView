@@ -8,7 +8,7 @@ import Foundation
 //  3. Replace each space with a hyphen; "A & B" becomes "a--b".
 //  4. De-duplicate by appending -1, -2, ... on collision.
 //
-// The same algorithm runs in app.js on the live DOM; this Swift version
+// The same algorithm runs in shared.js on the live DOM; this Swift version
 // is used for tests and for resolving incoming fragment links in Swift.
 struct HeadingSlugger {
 

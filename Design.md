@@ -124,9 +124,10 @@ MarkView/
     WebAssets/
       template.html
       theme.css                 # GitHub-like light + dark
-      app.js                    # bridge, code controls, zoom, slugger
+      app.js                    # heading ids, code controls, zoom
       compare.js                # the comparison page (Section 5.10)
-      diagrams.js, math.js, find.js, print.js   # shared by both pages
+      shared.js                 # slugger, messages to Swift; for both pages
+      diagrams.js, math.js, find.js, print.js   # also for both
       vendor/
         highlight.min.js + github theme css
         katex.min.js + katex.css + auto-render.js
@@ -162,7 +163,7 @@ GitHub auto-assigns each heading an `id` slug. We reproduce its algorithm so
 3. replace each space with a hyphen (`A & B` becomes `a--b`),
 4. de-duplicate by appending `-1`, `-2`, ... on collision.
 
-Implemented in `app.js` on load (simplest, matches GitHub), with the same
+Implemented in `shared.js`, run on load (simplest, matches GitHub), with the same
 logic available in `HeadingSlugger.swift` for tests and for resolving incoming
 fragment links.
 
@@ -281,6 +282,13 @@ preformatted text:
   only one side has, the other waits; scrolling the side without it, the other
   catches up over up to half a window. A setting (View menu, or "s") turns it off
   for all windows.
+- Links: `#x` leads to the heading, footnote or anchor in the same pane, put at
+  the line where the panes agree. Text that only the other side has right before
+  it counts as passed there, so both show the target. The names are kept in a map
+  per pane, not as ids: the two documents share most of them, and an id could be
+  one of the page's own. Other links go to Swift over the bridge, as in a single
+  document. Left to WebKit, a click on a link to a file outside the folder of the
+  left document does nothing at all.
 
 ---
 

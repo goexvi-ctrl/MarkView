@@ -92,6 +92,7 @@ enum HTMLTemplate {
     <body>
     <script nonce="{{NONCE}}">const BRIDGE_NONCE = '{{NONCE}}';</script>
     {{BODY}}
+    <script src="asset://shared.js"></script>
     <script src="asset://app.js"></script>
     </body>
     </html>
@@ -102,6 +103,7 @@ enum HTMLTemplate {
     /// Builds a self-contained side-by-side comparison document.
     /// The two bodies are already rendered via MarkdownRenderer (so they contain
     /// the full <h1>, <p>, <pre> etc. + sanitized HTML). We wrap them in panes.
+    /// `nonce` is for the bridge, as for a single document.
     @MainActor
     static func buildComparison(
         leftBody: String,
@@ -111,6 +113,7 @@ enum HTMLTemplate {
         stats: String,
         settings: SettingsStore,
         zoomFactor: Double,
+        nonce: String,
         math: Bool,
         remoteImages: Bool
     ) -> String {
@@ -118,9 +121,8 @@ enum HTMLTemplate {
         let leftEsc = MarkdownRenderer.htmlEscape(leftLabel)
         let rightEsc = MarkdownRenderer.htmlEscape(rightLabel)
         let statsEsc = MarkdownRenderer.htmlEscape(stats)
-        // The page has no inline script, so nothing carries this nonce.
         let csp = contentSecurityPolicy(remoteImages: remoteImages)
-            .replacingOccurrences(of: "{{NONCE}}", with: UUID().uuidString)
+            .replacingOccurrences(of: "{{NONCE}}", with: nonce)
 
         return """
         <!DOCTYPE html>
@@ -265,6 +267,7 @@ enum HTMLTemplate {
         </style>
         </head>
         <body>
+        <script nonce="\(nonce)">const BRIDGE_NONCE = '\(nonce)';</script>
         <div class="compare-header">
           <span class="compare-steps" hidden>
             <button id="previous-change" title="Previous change (p)" aria-label="Previous change">↑</button>
@@ -308,6 +311,7 @@ enum HTMLTemplate {
         <script src="asset://math.js"></script>
         <script src="asset://diagrams.js"></script>
         <script src="asset://print.js"></script>
+        <script src="asset://shared.js"></script>
         <script src="asset://compare.js"></script>
         </body>
         </html>

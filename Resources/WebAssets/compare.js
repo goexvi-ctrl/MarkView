@@ -4,7 +4,8 @@
  * differences in it with the classes diff-removed (left) and diff-added (right).
  * This typesets the documents as app.js does for a single one, runs the
  * scrollbars of the two panes, which show where the marks are, keeps the panes
- * together when one is scrolled, and steps from change to change.
+ * together when one is scrolled, steps from change to change, and follows links
+ * within a document.
  */
 'use strict';
 
@@ -173,6 +174,7 @@ let scrollsTogether = document.documentElement.dataset.scroll === 'together';
 let meetings = null;         // [[y left, y right], ...], both ascending; null: not measured
 let lastScrolled = null;     // 0 or 1, the pane the reader scrolled
 let setHere = [NaN, NaN];    // where this script scrolled the panes to
+let linked = null;           // {el, side, y}: what a link led to, until the reader is away from it
 
 const BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, td, th, dt, dd, pre, blockquote, summary, figcaption, caption, div';
 // No text of the document, or not the same for the same source.
@@ -244,6 +246,7 @@ function measureMeetings() {
     const last = meetings[meetings.length - 1];
     meetings.push([Math.max(last[0], m[0]), Math.max(last[1], m[1])]);
   });
+  if (linked) linked.y = topOfAnchor(linked.el, both[linked.side]);
 }
 
 // The place in the other pane that belongs to y in pane `from`.
@@ -259,12 +262,24 @@ function across(from, y) {
 
   // Where this pane has nothing of what the other one has, that would jump past
   // it. Let it pass by instead, while the reader scrolls on by up to half a window.
+  // Right before what a link led to it has passed by when the reader gets there.
   const most = panes()[from].clientHeight / 2, end = meetings[meetings.length - 1][from];
-  for (let k = low; k > 0 && y - meetings[k][from] < most; k--) {
+  function missingAt(k) {
     const missing = meetings[k][to] - meetings[k - 1][to];
-    if (meetings[k][from] - meetings[k - 1][from] > 2 || missing <= 2) continue;
+    return meetings[k][from] - meetings[k - 1][from] <= 2 && missing > 2 ? missing : 0;
+  }
+  const isBeforeLinked = k => linked?.side === from && Math.abs(meetings[k][from] - linked.y) <= 2;
+  for (let k = low; k > 0 && y - meetings[k][from] < most; k--) {
+    const missing = missingAt(k);
+    if (!missing || isBeforeLinked(k)) continue;
     const distance = Math.min(missing, most, end - meetings[k][from]);
     there -= missing * Math.max(0, 1 - (y - meetings[k][from]) / distance);
+  }
+  for (let k = low + 1; k < meetings.length && meetings[k][from] - y < most; k++) {
+    const missing = missingAt(k);
+    if (!missing || !isBeforeLinked(k)) continue;
+    const distance = Math.min(missing, most, meetings[k][from]);
+    there += missing * Math.max(0, 1 - (meetings[k][from] - y) / distance);
   }
   return there;
 }
@@ -282,6 +297,8 @@ function bringAlong(from) {
   // top edge at the start and the bottom edge at the end, so that both sides
   // get there together.
   const line = end < height ? height * y / end : Math.max(Math.min(changeLine(), y), height - (end - y));
+  // Half a window away it makes no difference any more.
+  if (linked?.side === from && Math.abs(y + line - linked.y) > height / 2 + 2) linked = null;
   other.scrollTop = across(from, y + line) - line;
   setHere[1 - from] = other.scrollTop;
 }
@@ -369,12 +386,13 @@ const changeLine = () => panes()[0].clientHeight / 4;
 
 function showChange(index) {
   currentChange = index;
+  linked = null;
   document.querySelectorAll('.diff-current').forEach(el => el.classList.remove('diff-current'));
   const both = panes();
   both.forEach(function(pane) {
     elementsOf(changes[index], pane).forEach(function(el) {
       el.classList.add('diff-current');
-      for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+      openAround(el);
     });
   });
 
@@ -391,7 +409,11 @@ function showChange(index) {
   showCount();
 }
 
-// Scrolls wide code or a wide table to where the change is.
+function openAround(el) {
+  for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+}
+
+// Scrolls wide code or a wide table to where the element is.
 function showSideways(el, pane) {
   if (!el) return;
   for (let box = el.parentElement; pane.contains(box); box = box.parentElement) {
@@ -439,6 +461,79 @@ function setUpSteps() {
   });
 }
 
+// ---- Links within a document ----
+// Both documents can have the same headings and footnotes, so a link leads to
+// the one in its own pane. Headings get no id here: "Right pane" would get that
+// of the pane.
+
+let anchors = [];      // for each pane, slug -> element
+let clickedPane = 1;
+
+// To be called before the documents are in the page.
+function findAnchors(content) {
+  const found = new Map(), slug = makeSlugger();
+  function add(name, el) { if (name && !found.has(name)) found.set(name, el); }
+  content.querySelectorAll('[id], h1, h2, h3, h4, h5, h6').forEach(function(el) {
+    add(/^H[1-6]$/.test(el.tagName) ? slug(el.textContent.trim()) : el.id, el);
+    if (document.getElementById(el.id)) el.removeAttribute('id');  // the page's own
+  });
+  content.querySelectorAll('a[name]').forEach(el => add(el.name, el));
+  return found;
+}
+
+// Also called from Swift, for a link that names the file it is in: doc.md#slug.
+function scrollToAnchor(slug) {
+  for (const side of [clickedPane, 1 - clickedPane]) {
+    const el = findDecoded(slug, s => anchors[side].get('user-content-' + s) || anchors[side].get(s));
+    if (el) return showAnchor(el, side);
+  }
+}
+
+// Puts it where a step puts a change, so that both panes show the same there.
+function showAnchor(el, side) {
+  const pane = panes()[side];
+  openAround(el);
+  meetings = null;
+  linked = { el: el, side: side };
+  // Rounded up: a little above it, the other pane is not there yet.
+  pane.scrollTop = Math.ceil(topOfAnchor(el, pane) - changeLine());
+  setHere[side] = pane.scrollTop;
+  lastScrolled = side;
+  bringAlong(side);
+  showSideways(el, pane);
+}
+
+// Of its text, as that is what the panes agree by, unless an image comes first.
+function topOfAnchor(el, pane) {
+  const zero = pane.getBoundingClientRect().top - pane.scrollTop, top = boxOf(el, pane).top;
+  const walker = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT);
+  walker.currentNode = el;
+  while (walker.nextNode()) {
+    const at = walker.currentNode.nodeValue.search(/\S/);
+    if (at < 0) continue;
+    const range = document.createRange();
+    range.setStart(walker.currentNode, at);
+    range.setEnd(walker.currentNode, at + 1);
+    const box = range.getClientRects()[0];
+    if (box && Math.abs(box.top - top) < 20) return box.top - zero;
+    break;
+  }
+  return top - zero;
+}
+
+function setUpLinks() {
+  document.addEventListener('click', function(e) {
+    const side = panes().findIndex(pane => pane.contains(e.target));
+    if (side < 0) return;
+    clickedPane = side;
+    const href = e.target.closest('a')?.getAttribute('href');
+    if (!href) return;
+    e.preventDefault();
+    if (href.startsWith('#')) scrollToAnchor(href.slice(1));
+    else sendBridge('openLink', { href: href });  // WebKit itself follows none out of the left folder
+  }, true);
+}
+
 // ---- Called from Swift, as for a single document ----
 
 function setAppearance(mode) {
@@ -451,7 +546,9 @@ function setAppearance(mode) {
 document.addEventListener('DOMContentLoaded', function() {
   // Each document was parsed on its own, in a <template>: a tag it does not
   // close, or closes once too often, cannot reach the rest of the page.
-  document.querySelectorAll('.pane-content > template').forEach(t => t.replaceWith(t.content));
+  const documents = Array.from(document.querySelectorAll('.pane-content > template'));
+  anchors = documents.map(t => findAnchors(t.content));
+  documents.forEach(t => t.replaceWith(t.content));
 
   try { runMermaid(); } catch (e) { console.error(e); }
   try {
@@ -462,6 +559,7 @@ document.addEventListener('DOMContentLoaded', function() {
   setUpPane('right', '.diff-added');
   setUpScrolling();
   setUpSteps();
+  setUpLinks();
   // The page itself does not scroll, so without this space and the arrow keys
   // would do nothing until a click in a pane. Not done before there is a key, as
   // it would take the keyboard from the find bar.

@@ -58,7 +58,8 @@ other — all without leaving the reader or dropping to the command line.
 
 Links do what a documentation reader should:
 
-- A heading link (`#some-heading`) scrolls you there.
+- A heading link (`#some-heading`) scrolls you there. In a comparison it goes to
+  the heading on the side you clicked, and the other side follows.
 - A link to another local Markdown file opens that file in its own MarkView
   window.
 - Anything else — a web URL, a PDF, an image — is handed to whatever app

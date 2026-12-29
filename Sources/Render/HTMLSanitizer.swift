@@ -58,7 +58,7 @@ enum HTMLSanitizer {
 
     /// Goes before the id or name of an anchor the document defines itself
     /// (<a id="x">), as on GitHub, so that it cannot be taken for one of the
-    /// page's own ids. scrollToAnchor in app.js looks for it.
+    /// page's own ids. app.js and compare.js look for it.
     static let anchorPrefix = "user-content-"
 
     // MARK: - Sanitize
