@@ -40,3 +40,8 @@ function findDecoded(slug, find) {
   if (el) return el;
   try { return find(decodeURIComponent(slug)); } catch (e) { return null; }
 }
+
+// Opens the collapsed sections (<details>) that an element is in.
+function openAround(el) {
+  for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+}

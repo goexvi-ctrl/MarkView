@@ -62,7 +62,7 @@ function settle() {
 function scrollToHeading(index) {
   const heading = headings[index];
   if (!heading) return;
-  for (let d = heading.element.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  openAround(heading.element);
   chosenHeading = index;
   settle();
   heading.element.scrollIntoView({ behavior: 'smooth' });
@@ -236,7 +236,9 @@ function findLinkTarget(slug) {
 
 function scrollToAnchor(slug) {
   const el = findLinkTarget(slug);
-  if (el) el.scrollIntoView({ behavior: 'smooth' });
+  if (!el) return;
+  openAround(el);
+  el.scrollIntoView({ behavior: 'smooth' });
 }
 
 // ---- Settings update ----

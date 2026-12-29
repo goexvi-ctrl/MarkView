@@ -409,10 +409,6 @@ function showChange(index) {
   showCount();
 }
 
-function openAround(el) {
-  for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
-}
-
 // Scrolls wide code or a wide table to where the element is.
 function showSideways(el, pane) {
   if (!el) return;

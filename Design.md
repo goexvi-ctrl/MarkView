@@ -169,7 +169,8 @@ fragment links.
 
 Anchors the document defines itself (`<a id="x">`, `<a name="x">`) keep their id
 or name with the prefix `user-content-`, as on GitHub, so that they cannot clash
-with the page's own ids. `scrollToAnchor` looks for the prefixed form first.
+with the page's own ids. `scrollToAnchor` looks for the prefixed form first. It
+opens the `<details>` sections the target is in, as nothing can scroll to it else.
 
 ### 5.3 Math (KaTeX)
 - Nothing in Markdown says whether `$` is math, money or a shell variable.

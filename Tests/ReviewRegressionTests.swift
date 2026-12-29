@@ -251,7 +251,7 @@ struct AnchorTests {
         #expect(HTMLSanitizer.sanitize(input) == expected)
     }
 
-    @Test("The page finds them", arguments: [
+    @Test("The page finds them, and opens the sections they are in", arguments: [
         ("D241", "user-content-D241"), ("top", "name:user-content-top"),
         ("content", "user-content-content"), ("a-heading", "a-heading"),
         ("%C3%A9", "user-content-\u{E9}"), ("100%", "none"), ("missing", "none"),
@@ -266,7 +266,12 @@ struct AnchorTests {
         let js = try #require(JSContext())
         js.evaluateScript("""
             var got = 'none';
-            function element(id) { return { scrollIntoView: function() { got = id; } }; }
+            var outer = { parentElement: { closest: function() { return null; } } };
+            var inner = { parentElement: { closest: function() { return outer; } } };
+            function element(id) {
+              return { scrollIntoView: function() { got = inner.open && outer.open ? id : 'closed'; },
+                       closest: function() { return inner; } };
+            }
             var ids = ['user-content-D241', 'content', 'user-content-content', 'a-heading', 'user-content-\u{E9}'];
             var document = {
               getElementById: function(id) { return ids.indexOf(id) < 0 ? null : element(id); },
