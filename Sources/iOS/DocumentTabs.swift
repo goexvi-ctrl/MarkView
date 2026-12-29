@@ -284,16 +284,23 @@ struct DocumentTabsView: View {
     // MARK: - Tab strip
 
     private var tabStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(model.documents) { doc in
-                    tabChip(doc)
+        ScrollViewReader { strip in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(model.documents) { doc in
+                        tabChip(doc)
+                    }
                 }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .background(.bar)
+            .onChange(of: model.selectedID, initial: true) { _, id in
+                guard let id else { return }
+                // A new tab is not laid out yet.
+                Task { withAnimation { strip.scrollTo(id) } }
+            }
         }
-        .background(.bar)
     }
 
     private func tabChip(_ doc: OpenDocument) -> some View {

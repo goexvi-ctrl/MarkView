@@ -244,7 +244,7 @@ preformatted text:
   the tree (`Outline.swift`). A heading that was clicked stays current until the
   reader scrolls, as the last ones may not reach the top of the window.
 - On the Mac a sidebar in an `NSSplitViewController`; it does not take keyboard
-  focus. Not in comparisons. On the iPad a popover.
+  focus. Not in comparisons. On the iPad a popover, on the iPhone a sheet.
 
 ### 5.10 Comparison
 - `DiffAnnotator` compares the two **rendered** pages, after the sanitizer, not

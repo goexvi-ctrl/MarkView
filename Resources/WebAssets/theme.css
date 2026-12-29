@@ -3,6 +3,7 @@
 /* Zoom: scales font-size on html so layout reflows and shrink-fit math stays correct */
 html {
   font-size: calc(var(--base-font-size, 14px) * var(--zoom, 1));
+  -webkit-text-size-adjust: 100%;  /* an iPhone on its side would enlarge some of the text */
 }
 
 body {
@@ -302,6 +303,14 @@ mark.mv-find-current {
 
 
 /* Paper and PDF. See also print.js. */
+/* A phone, or a window as narrow */
+@media screen and (max-width: 500px) {
+  body { padding: 1em 1.2em; }
+  #content > :first-child { margin-top: 0; }
+  pre:not(.plain-text) { padding: 0.7em; }
+  #content pre code.hljs { padding: 0.3em; }
+}
+
 @media print {
   /* Not the zoom of the window: that is for the screen. */
   html { font-size: var(--base-font-size, 14px); }

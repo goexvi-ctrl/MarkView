@@ -66,9 +66,10 @@ final class WebViewProxy: ObservableObject {
             // On the iPad the sheet is a popover and needs a place to point at:
             // under the toolbar, at the right.
             let anchor = CGRect(x: webView.bounds.maxX - 60, y: webView.safeAreaInsets.top, width: 1, height: 1)
-            if !controller.present(from: anchor, in: webView, animated: true, completionHandler: finish) {
-                finish(controller, false, nil)
-            }
+            let isShown = UIDevice.current.userInterfaceIdiom == .phone
+                ? controller.present(animated: true, completionHandler: finish)
+                : controller.present(from: anchor, in: webView, animated: true, completionHandler: finish)
+            if !isShown { finish(controller, false, nil) }
         }
     }
 
@@ -94,6 +95,12 @@ struct PadWebView: UIViewRepresentable {
     let scrollY: Binding<Double>?
     let onEvent: (PadWebEvent) -> Void
 
+    /// --color-canvas-default in theme.css.
+    static let pageColor = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0x0d / 255, green: 0x11 / 255, blue: 0x17 / 255, alpha: 1) : .white
+    }
+
     func makeCoordinator() -> PadWebCoordinator {
         PadWebCoordinator(onEvent: onEvent)
     }
@@ -110,6 +117,10 @@ struct PadWebView: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = coordinator
         webView.isFindInteractionEnabled = true
+        // Until the page is there, and beyond its ends.
+        webView.isOpaque = false
+        webView.backgroundColor = Self.pageColor
+        webView.scrollView.backgroundColor = Self.pageColor
         #if DEBUG
         webView.isInspectable = true
         #endif

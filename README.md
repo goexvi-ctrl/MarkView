@@ -157,10 +157,10 @@ under **Help ▸ Keyboard Shortcuts**.
 | Markdown cheat sheet | `⌘/` |
 | Settings | `⌘,` |
 
-## MarkView on iPad
+## MarkView on iPad and iPhone
 
-The same project builds a companion iPad app, **MarkViewPad** (target
-`MarkViewPad` in `MarkView.xcodeproj`). It shares the entire rendering
+The same project builds a companion app for iPad and iPhone, **MarkViewPad**
+(target `MarkViewPad` in `MarkView.xcodeproj`). It shares the entire rendering
 pipeline with the Mac app — cmark-gfm, the GitHub-like theme, KaTeX math,
 Mermaid diagrams, syntax highlighting, and the HTML sanitizer — wrapped in a
 single-window tabbed viewer.
@@ -183,6 +183,8 @@ single-window tabbed viewer.
   per document), search the page (or press `⌘F` on a keyboard), and adjust
   settings. Web links open in
   Safari. Each tab remembers its scroll position.
+- On an iPhone, and in a narrow iPad window, the outline and search have buttons
+  and the rest is in the **…** menu.
 - Other apps can hand content over programmatically with the `markview://`
   URL scheme (this launches MarkView if needed and shows the content as a
   tab):
@@ -213,4 +215,4 @@ MarkView is distributed under the 3-clause BSD license; see [`LICENSE`](LICENSE)
 It bundles cmark-gfm, highlight.js, KaTeX and Mermaid. Their licenses, and those
 of the packages compiled into Mermaid, are in
 [`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES). Both files are in the apps; the
-iPad app shows them under **Settings ▸ Licenses**.
+iPad and iPhone app shows them under **Settings ▸ Licenses**.

@@ -37,6 +37,7 @@ struct DocumentViewerView: View {
     @State private var showSettings = false
     @State private var showOutline = false
     @State private var linkedDocument: LinkedDocument?
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     init(
         text: String,
@@ -72,6 +73,8 @@ struct DocumentViewerView: View {
             onEvent: handle(event:)
         )
         .ignoresSafeArea(edges: .bottom)
+        // Beside the page, when an iPhone is on its side.
+        .background(Color(PadWebView.pageColor), ignoresSafeAreaEdges: [.horizontal, .bottom])
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
         .overlay(alignment: .top) { bannerOverlay }
@@ -110,52 +113,90 @@ struct DocumentViewerView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if !proxy.headings.isEmpty {
-                Button {
-                    showOutline = true
+            if !proxy.headings.isEmpty { outlineButton }
+            findButton
+            if sizeClass == .compact {
+                // An iPhone, or a narrow iPad window: leaves room for the title.
+                Menu {
+                    mathToggle
+                    Section { fontSizeButtons }
+                    printButton
+                    settingsButton
                 } label: {
-                    Label("Outline", systemImage: "list.bullet.indent")
+                    Label("More", systemImage: "ellipsis")
                 }
-                .popover(isPresented: $showOutline) {
-                    OutlineList(headings: proxy.headings, current: proxy.currentHeading) { index in
-                        showOutline = false
-                        proxy.scrollToHeading(index)
-                    }
+            } else {
+                mathToggle
+                Menu {
+                    fontSizeButtons
+                } label: {
+                    Label("Font Size", systemImage: "textformat.size")
                 }
+                printButton
+                settingsButton
             }
-            Button {
-                proxy.presentFind()
-            } label: {
-                Label("Find", systemImage: "magnifyingglass")
+        }
+    }
+
+    private var outlineButton: some View {
+        Button {
+            showOutline = true
+        } label: {
+            Label("Outline", systemImage: "list.bullet.indent")
+        }
+        .popover(isPresented: $showOutline) {
+            OutlineList(
+                headings: proxy.headings, current: proxy.currentHeading, isSheet: sizeClass == .compact
+            ) { index in
+                showOutline = false
+                proxy.scrollToHeading(index)
             }
-            .keyboardShortcut("f", modifiers: .command)
-            // The shortcut would otherwise open find behind the settings sheet.
-            .disabled(showSettings)
-            // With math off nobody looks for formulas, so the way back stays.
-            if proxy.pageHasMath || !typesetsMath {
-                Toggle(isOn: $typesetsMath) {
-                    Label("Typeset Formulas", systemImage: "function")
-                }
+        }
+    }
+
+    private var findButton: some View {
+        Button {
+            proxy.presentFind()
+        } label: {
+            Label("Find", systemImage: "magnifyingglass")
+        }
+        .keyboardShortcut("f", modifiers: .command)
+        // The shortcut would otherwise open find behind the settings sheet.
+        .disabled(showSettings)
+    }
+
+    // With math off nobody looks for formulas, so the way back stays.
+    @ViewBuilder
+    private var mathToggle: some View {
+        if proxy.pageHasMath || !typesetsMath {
+            Toggle(isOn: $typesetsMath) {
+                Label("Typeset Formulas", systemImage: "function")
             }
-            Menu {
-                Button("Increase Font Size") { proxy.zoomIn() }
-                Button("Decrease Font Size") { proxy.zoomOut() }
-                Button("Actual Font Size") { proxy.zoomReset() }
-            } label: {
-                Image(systemName: "textformat.size")
-            }
-            Button {
-                proxy.printPage(title: fileURL?.deletingPathExtension().lastPathComponent ?? "Document")
-            } label: {
-                Label("Print", systemImage: "printer")
-            }
-            .keyboardShortcut("p", modifiers: .command)
-            .disabled(showSettings)
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-            }
+        }
+    }
+
+    @ViewBuilder
+    private var fontSizeButtons: some View {
+        Button("Increase Font Size") { proxy.zoomIn() }
+        Button("Decrease Font Size") { proxy.zoomOut() }
+        Button("Actual Font Size") { proxy.zoomReset() }
+    }
+
+    private var printButton: some View {
+        Button {
+            proxy.printPage(title: fileURL?.deletingPathExtension().lastPathComponent ?? "Document")
+        } label: {
+            Label("Print", systemImage: "printer")
+        }
+        .keyboardShortcut("p", modifiers: .command)
+        .disabled(showSettings)
+    }
+
+    private var settingsButton: some View {
+        Button {
+            showSettings = true
+        } label: {
+            Label("Settings", systemImage: "gearshape")
         }
     }
 
@@ -214,15 +255,38 @@ struct DocumentViewerView: View {
     }
 }
 
-/// The headings of a document, to jump to one.
+/// The headings of a document, to jump to one. In a popover, or where there is
+/// no room for that a sheet. (A popover is itself of compact size, so the list
+/// cannot tell.)
 private struct OutlineList: View {
     let headings: [OutlineHeading]
     let current: Int?
+    let isSheet: Bool
     let onSelect: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        if isSheet {
+            // On an iPhone on its side it fills the screen: only the button closes it.
+            NavigationStack {
+                list
+                    .navigationTitle("Outline")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { dismiss() }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+        } else {
+            list.frame(minWidth: 340, minHeight: 480)
+        }
+    }
+
+    private var list: some View {
         let depths = OutlineHeading.depths(headings)
-        ScrollViewReader { list in
+        return ScrollViewReader { list in
             List(headings.indices, id: \.self) { index in
                 Button {
                     onSelect(index)
@@ -239,6 +303,5 @@ private struct OutlineList: View {
             .listStyle(.plain)
             .onAppear { if let current { list.scrollTo(current, anchor: .center) } }
         }
-        .frame(minWidth: 340, minHeight: 480)
     }
 }
