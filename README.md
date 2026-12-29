@@ -35,7 +35,9 @@ This is the part MarkView leans on. **View ▸ Compare with File…** (`⇧⌘D`
 the current document next to another one and marks what changed between the two
 — a paragraph added here, a line dropped there. Both sides stay formatted, with
 their tables, code, formulas and pictures, and the changed words are colored in
-place; marks beside the scrollbars show where to look. Good for an earlier draft
+place; marks beside the scrollbars show where to look. **View ▸ Next Change**
+(`⌃⌘↓`, or just `n`) and **Previous Change** (`⌃⌘↑` or `p`) go from one to the
+next and bring both sides to the same spot. Good for an earlier draft
 against a later one, or two copies of the same generated file that should be
 almost-but-not-quite identical. Both sides keep live-reloading, so if either
 file changes on disk the diff redraws itself. MarkView also remembers the
@@ -139,6 +141,7 @@ Not sure what syntax MarkView understands? **Help ▸ Markdown Cheat Sheet**
 | Zoom in / out / reset | `⇧⌘=` / `⇧⌘-` / `⇧⌘0` |
 | Typeset formulas on / off | `⇧⌘M` |
 | Compare with file | `⇧⌘D` |
+| Next / previous change | `⌃⌘↓` / `⌃⌘↑` or `n` / `p` |
 | Markdown cheat sheet | `⌘/` |
 | Settings | `⌘,` |
 

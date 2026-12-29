@@ -53,7 +53,9 @@ final class DocumentWindowController: NSWindowController {
     private var currentHistoricalVersion: GitVersion?
 
     /// Active comparison (H2). When set we have loaded a synthetic side-by-side page.
-    private var comparisonVersions: (left: GitVersion, right: GitVersion)?
+    private var comparisonVersions: (left: GitVersion, right: GitVersion)? {
+        didSet { MenuCommandState.shared.refresh() }
+    }
 
     /// Indices into historyVersions for the current left and right panes while in comparison mode.
     private var comparisonLeftIndex: Int = 0
@@ -62,7 +64,9 @@ final class DocumentWindowController: NSWindowController {
     /// When non-nil, we are in a non-git file-to-file comparison (left = primary document in this window,
     /// right = a user-chosen second file). We keep the URLs so we can watch the second file for live
     /// updates and re-read fresh content for either side when either changes on disk.
-    private var fileComparison: FileComparisonState?
+    private var fileComparison: FileComparisonState? {
+        didSet { MenuCommandState.shared.refresh() }
+    }
 
     private struct FileComparisonState {
         let leftURL: URL
@@ -277,7 +281,7 @@ final class DocumentWindowController: NSWindowController {
 
     // MARK: - Print
 
-    private var isComparing: Bool { fileComparison != nil || comparisonVersions != nil }
+    var isComparing: Bool { fileComparison != nil || comparisonVersions != nil }
 
     func printDocument() {
         webViewController?.startPrinting(landscape: isComparing)
@@ -1011,6 +1015,11 @@ final class DocumentWindowController: NSWindowController {
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(140)) { [weak self] in
             self?.webViewController?.restoreComparisonScrolls(left: left, right: right)
         }
+    }
+
+    /// Goes to the next (1) or previous (-1) change.
+    func stepChange(_ delta: Int) {
+        if isComparing { webViewController?.stepChange(delta) }
     }
 
     // MARK: - Comparison side selection (two titlebar pop-ups)

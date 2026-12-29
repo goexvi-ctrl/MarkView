@@ -16,7 +16,8 @@ private func compare(_ left: String, _ right: String, _ type: MarkdownDocument.F
 }
 
 private func short(_ html: String) -> String {
-    html.replacing("<del class=\"diff-removed\">", with: "[-").replacing("</del>", with: "-]")
+    html.replacing(/\ data-change="\d+"|<span class="diff-place" data-change="\d+"><\/span>/, with: "")
+        .replacing("<del class=\"diff-removed\">", with: "[-").replacing("</del>", with: "-]")
         .replacing("<ins class=\"diff-added\">", with: "{+").replacing("</ins>", with: "+}")
         .trimmingCharacters(in: .newlines)
 }
@@ -142,6 +143,100 @@ struct DiffMarkTests {
     }
 }
 
+/// The page with "1[word]" for a mark of change 1, and "1|" for a place of it.
+private func steps(_ left: String, _ right: String, _ type: MarkdownDocument.FileType = .markdown) -> (String, String) {
+    let marked = DiffAnnotator.compare(left: MarkdownRenderer.render(text: left, fileType: type),
+                                       right: MarkdownRenderer.render(text: right, fileType: type))
+    func short(_ html: String) -> String {
+        html.replacing(/<span class="diff-place" data-change="(\d+)"><\/span>/, with: { "\($0.1)|" })
+            .replacing(/<(?:del|ins) class="diff-[a-z]+" data-change="(\d+)">/, with: { "\($0.1)[" })
+            .replacing(/<\/(del|ins)>/, with: "]")
+            .replacing(/<[^>]*data-change="(\d+)"[^>]*>/, with: { "\($0.1)*" })
+            .replacing(/<[^>]*>/, with: "").replacing(/\s*\n\s*/, with: " / ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " /"))
+    }
+    return (short(marked.left), short(marked.right))
+}
+
+@Suite("Comparison: steps")
+struct DiffStepTests {
+
+    @Test("What is one change", arguments: [
+        // Words of a paragraph are; paragraphs are each their own.
+        ("a b c d e", "a X c Y e", "a 1[b] c 1[d] e", "a 1[X] c 1[Y] e"),
+        ("a b\n\nc d", "a X\n\nc Y", "a 1[b] / c 2[d]", "a 1[X] / c 2[Y]"),
+        ("- a b\n- c d", "- a X\n- c Y", "a 1[b] / c 2[d]", "a 1[X] / c 2[Y]"),
+        // Paragraphs in a row that are new are one.
+        ("a\n\nz", "a\n\nb c\n\nd\n\nz", "a / 1|z", "a / 1[b c] / 1[d] / z"),
+        // So are cells of a row, and lines of code next to each other.
+        ("| a | b | c |\n|--|--|--|\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |", "| a | b | c |\n|--|--|--|\n| X | 2 | Y |\n| 4 | 5 | Z |",
+         "a / b / c / 1[1] / 2 / 1[3] / 4 / 5 / 2[6]", "a / b / c / 1[X] / 2 / 1[Y] / 4 / 5 / 2[Z]"),
+        ("```\na 1\nb 1\nc 1\nd 1\n```", "```\na 2\nb 2\nc 1\nd 2\n```",
+         "a 1[1] / b 1[1] / c 1 / d 2[1]", "a 1[2] / b 1[2] / c 1 / d 2[2]"),
+    ])
+    func grouping(left: String, right: String, wantLeft: String, wantRight: String) {
+        let (l, r) = steps(left, right)
+        #expect(l == wantLeft)
+        #expect(r == wantRight)
+    }
+
+    @Test("Where a side has nothing of a change, it has the place", arguments: [
+        ("a b", "a X b", "a1| b", "a 1[X] b"),
+        ("a b", "X a b", "1|a b", "1[X] a b"),
+        ("a\n\nb", "a X\n\nb", "a1| / b", "a 1[X] / b"),
+        ("a\n\nb", "a\n\nb\n\nX", "a / b1|", "a / b / 1[X]"),
+        ("a\n\nX\n\nb", "a\n\nb", "a / 1[X] / b", "a / 1|b"),
+        ("a X b Y", "a b", "a 1[X] b 1[Y]", "a1| b"),
+        ("a X b c", "a b Y c", "a 1[X] b c", "a b 1[Y] c"),
+        ("$x$ b", "$x$ X b", "$x$1| b", "$x$ 1[X] b"),
+        ("a", "![i](u) a", "1|a", "1* a"),
+        ("", "a", "", "1[a]"),
+    ])
+    func places(left: String, right: String, wantLeft: String, wantRight: String) {
+        let (l, r) = steps(left, right)
+        #expect(l == wantLeft)
+        #expect(r == wantRight)
+    }
+
+    @Test("Text files: lines next to each other are one change")
+    func textFile() {
+        let (l, r) = steps("a\nb\nc\nd\n", "a\nX\nc\nd\nY\n", .plainText)
+        #expect(l == "a / 1[b] / c / d2|")
+        #expect(r == "a / 1[X] / c / d / 2[Y]")
+    }
+
+    @Test("Every change is on both sides, in order, and nothing else changes")
+    func consistent() {
+        var random = SystemRandomNumberGenerator()
+        let parts = ["a", "b", "c d", "\n\n", "\n", "\n\n- a\n- b\n\n", " $x$ ", "\n\n---\n\n", " ![](i) ", "\n\n```\na\nb\n```\n\n",
+                     "\n\n| a | b |\n|--|--|\n| c | d |\n\n", "**b**", "\n\n# c\n\n", " "]
+        func page() -> String {
+            MarkdownRenderer.renderMarkdown((0..<Int.random(in: 1...25, using: &random)).map { _ in parts.randomElement(using: &random)! }.joined())
+        }
+        for _ in 0..<400 {
+            let a = page(), b = page()
+            let marked = DiffAnnotator.compare(left: a, right: b)
+            func numbers(_ html: String) -> [Int] { html.matches(of: /data-change="(\d+)"/).map { Int($0.1)! } }
+            let l = numbers(marked.left), r = numbers(marked.right)
+            #expect(l == l.sorted() && r == r.sorted())
+            // An empty page has no places.
+            let hasContent = [a, b].allSatisfy { $0.replacing(/<(?!img|hr)[^>]*>/, with: "").contains(/\S/) }
+            #expect(!hasContent || Set(l) == Set(r), "\(marked)")
+            #expect(Set(l + r) == Set((l + r).max().map { Array(1...$0) } ?? []))
+            for (out, page) in [(marked.left, a), (marked.right, b)] {
+                #expect(unmarked(out) == page)
+            }
+        }
+    }
+}
+
+/// Takes out all that DiffAnnotator puts in.
+private func unmarked(_ html: String) -> String {
+    html.replacing(/<span class="diff-place" data-change="\d+"><\/span>|<(del|ins) class="diff-[a-z]+" data-change="\d+">|<\/(del|ins)>/, with: "")
+        .replacing(/\ class="diff-[a-z]+" data-change="\d+"/, with: "")
+        .replacing(/\ diff-[a-z]+" data-change="\d+"/, with: "\"")
+}
+
 @Suite("Comparison: text files")
 struct DiffTextFileTests {
 
@@ -235,8 +330,7 @@ struct DiffRobustnessTests {
         for unsafe in [false, true] {
             let page = MarkdownRenderer.renderMarkdown(source, allowUnsafeHTML: unsafe)
             let marked = DiffAnnotator.compare(left: page, right: "<p>other</p>")
-            let without = marked.left.replacing(/<del class="diff-removed">|<\/del>| class="diff-removed"| diff-removed/, with: "")
-            #expect(without == page)
+            #expect(unmarked(marked.left) == page)
         }
     }
 

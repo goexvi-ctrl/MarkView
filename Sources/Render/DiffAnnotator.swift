@@ -13,6 +13,10 @@ import Foundation
 // checkboxes and rules. Code is marked like text. compare.js moves those marks
 // out of the way of highlight.js and Mermaid.
 //
+// To step from change to change, marks carry the number of theirs in
+// data-change. On a side where nothing is marked for a change, an empty
+// <span class="diff-place"> says where that would be.
+//
 // A word counts as changed also if only its looks did, say bold or the level of
 // the heading it is in. Pure Foundation; time is about linear in the size of the
 // documents, which may be hostile.
@@ -67,19 +71,17 @@ enum DiffAnnotator {
         moveToBlockStarts(&leftChanged, l)
         moveToBlockStarts(&rightChanged, r)
 
+        let (leftNumbers, rightNumbers) = numberChanges(l, leftChanged, r, rightChanged)
         return Comparison(
-            left: l.marked(leftChanged, tag: "del", cssClass: "diff-removed"),
-            right: r.marked(rightChanged, tag: "ins", cssClass: "diff-added"),
+            left: l.marked(leftNumbers, tag: "del", cssClass: "diff-removed"),
+            right: r.marked(rightNumbers, tag: "ins", cssClass: "diff-added"),
             hasMarks: leftChanged.contains(true) || rightChanged.contains(true))
     }
 
     /// "a b" to "a c / a b" can be taken as "a [c / a] b" or as "[a c] / a b".
     /// Moves marks back to where a block starts if they can be, for the second.
     private static func moveToBlockStarts(_ changed: inout [Bool], _ page: Page) {
-        let tokens = page.tokens
-        var isBlockStart = Array(repeating: false, count: tokens.count)
-        for block in page.blocks { isBlockStart[block.lowerBound] = true }
-
+        let tokens = page.tokens, isBlockStart = page.isBlockStart
         var start = 0
         while start < tokens.count {
             guard changed[start] else { start += 1; continue }
@@ -95,6 +97,81 @@ enum DiffAnnotator {
                 for t in e..<end { changed[t] = false }
             }
             start = end
+        }
+    }
+
+    // MARK: - Changes to step through
+
+    /// Which change the tokens of one page belong to.
+    private struct Numbers {
+        var ofToken: [Int]  // from 1 on; 0 if unchanged
+        var places: [(offset: Int, number: Int)] = []  // where changes of the other page only would be
+    }
+
+    /// What is marked without a word unchanged between is one change, and so are
+    /// changes in one paragraph, one table row, or lines of code that follow
+    /// each other.
+    private static func numberChanges(_ l: Page, _ leftChanged: [Bool], _ r: Page, _ rightChanged: [Bool])
+        -> (left: Numbers, right: Numbers) {
+        // The unchanged tokens are the same ones on both sides, in the same order.
+        var runs: [(left: Range<Int>, right: Range<Int>)] = []
+        var i = 0, j = 0
+        while true {
+            let (startI, startJ) = (i, j)
+            while i < leftChanged.count, leftChanged[i] { i += 1 }
+            while j < rightChanged.count, rightChanged[j] { j += 1 }
+            if i > startI || j > startJ { runs.append((startI..<i, startJ..<j)) }
+            guard i < leftChanged.count, j < rightChanged.count else { break }
+            i += 1
+            j += 1
+        }
+
+        var left = Numbers(ofToken: Array(repeating: 0, count: leftChanged.count))
+        var right = Numbers(ofToken: Array(repeating: 0, count: rightChanged.count))
+        var number = 0
+        var k = 0
+        while k < runs.count {
+            number += 1
+            let first = k
+            while k + 1 < runs.count, belongTogether(l, runs[k].left, runs[k + 1].left, r, runs[k].right, runs[k + 1].right) {
+                k += 1
+            }
+            for run in runs[first...k] {
+                for t in run.left { left.ofToken[t] = number }
+                for t in run.right { right.ofToken[t] = number }
+            }
+            if runs[first...k].allSatisfy(\.left.isEmpty),
+               let offset = l.place(before: runs[first].left.lowerBound, for: runs[first].right.lowerBound, of: r) {
+                left.places.append((offset, number))
+            }
+            if runs[first...k].allSatisfy(\.right.isEmpty),
+               let offset = r.place(before: runs[first].right.lowerBound, for: runs[first].left.lowerBound, of: l) {
+                right.places.append((offset, number))
+            }
+            k += 1
+        }
+        return (left, right)
+    }
+
+    /// Whether two runs of marks, with unchanged tokens between, are one change.
+    private static func belongTogether(_ l: Page, _ a: Range<Int>, _ nextA: Range<Int>,
+                                       _ r: Page, _ b: Range<Int>, _ nextB: Range<Int>) -> Bool {
+        // How many blocks start after the first run, up to the second: with none
+        // both are in one block, with one in two that follow each other.
+        let starts = min(l.blockStarts(in: a.upperBound...nextA.lowerBound), r.blockStarts(in: b.upperBound...nextB.lowerBound))
+        if starts == 0 { return true }
+
+        func group(_ page: Page, _ run: Range<Int>, _ next: Range<Int>) -> Token.Group? {
+            guard let group = page.tokens[run.upperBound].group,
+                  page.tokens[next.lowerBound - 1].group == group,
+                  run.isEmpty || page.tokens[run.upperBound - 1].group == group,
+                  next.isEmpty || page.tokens[next.lowerBound].group == group else { return nil }
+            return group
+        }
+        switch (group(l, a, nextA), group(r, b, nextB)) {
+        case (.row, .row): return true
+        case (.pre, .pre): return starts == 1
+        default: return false
         }
     }
 
@@ -265,6 +342,12 @@ enum DiffAnnotator {
         var mark: Mark
         /// The piece of text between two tags it is in.
         var piece: Int
+        /// Where the text or the element ends.
+        var end: Int
+        /// The table row or the code it is in.
+        var group: Group?
+
+        enum Group: Equatable { case row(Int), pre(Int) }
     }
 
     private struct Page {
@@ -272,6 +355,7 @@ enum DiffAnnotator {
         private(set) var tokens: [Token] = []
         /// Tokens of a paragraph, heading, table cell, line of code, ...
         private(set) var blocks: [Range<Int>] = []
+        private(set) var isBlockStart: [Bool] = []
 
         private let comparingFormat: Bool
         private let math: Bool
@@ -286,6 +370,8 @@ enum DiffAnnotator {
         private var containerDepth: [String: Int] = [:]
         private var look: Int?  // nil: to be looked up
         private var atLineStart = false
+        private var group: Token.Group?
+        private var groupCount = 0
 
         private static let styles: [String: Int] = [
             "em": 0, "i": 0, "strong": 1, "b": 1, "del": 2, "s": 2, "strike": 2, "ins": 3, "u": 3,
@@ -319,6 +405,8 @@ enum DiffAnnotator {
                 }
             }
             endBlock()
+            isBlockStart = Array(repeating: false, count: tokens.count)
+            for block in blocks { isBlockStart[block.lowerBound] = true }
         }
 
         private mutating func endBlock() {
@@ -326,7 +414,8 @@ enum DiffAnnotator {
             blockStart = tokens.count
         }
 
-        private mutating func add(_ text: String, _ range: Range<Int>, _ mark: Token.Mark, ids: inout TokenIDs) {
+        private mutating func add(_ text: String, _ range: Range<Int>, _ mark: Token.Mark, end: Int? = nil,
+                                  ids: inout TokenIDs) {
             // Numbers and targets of these links back from a footnote change
             // with every footnote before them.
             if inBacklink { return }
@@ -335,7 +424,8 @@ enum DiffAnnotator {
                     styles: styleDepth.enumerated().reduce(0) { $1.element > 0 ? $0 | 1 << $1.offset : $0 },
                     link: link, block: containers.last?.look ?? "")
             }
-            tokens.append(Token(id: ids.token(text, look: look!), range: range, mark: mark, piece: piece))
+            tokens.append(Token(id: ids.token(text, look: look!), range: range, mark: mark, piece: piece,
+                                end: end ?? range.upperBound, group: group))
         }
 
         private func string(_ range: Range<Int>) -> String { String(decoding: bytes[range], as: UTF8.self) }
@@ -406,6 +496,10 @@ enum DiffAnnotator {
                 endBlock()
                 if Self.containerNames.contains(name) { enterOrLeave(name, isClosing: isClosing) }
             }
+            if name == "pre" || name == "tr" {
+                groupCount += 1
+                group = isClosing ? nil : name == "tr" ? .row(groupCount) : .pre(groupCount)
+            }
             if name == "pre" || name == "code" { atLineStart = true }
             return end
         }
@@ -436,7 +530,8 @@ enum DiffAnnotator {
             let closing = isInline ? "</span>" : "</div>"
             guard bytes[end...].starts(with: closing.utf8) else { return nil }
             if !isInline { endBlock() }
-            add(string(tag.lowerBound..<end), tag.lowerBound..<end, .classValue(at: tag.upperBound - 2), ids: &ids)
+            add(string(tag.lowerBound..<end), tag.lowerBound..<end, .classValue(at: tag.upperBound - 2),
+                end: end + closing.utf8.count, ids: &ids)
             if !isInline { endBlock() }
             return end + closing.utf8.count
         }
@@ -489,38 +584,56 @@ enum DiffAnnotator {
 
         // MARK: Marking
 
-        func marked(_ changed: [Bool], tag: String, cssClass: String) -> String {
-            var out: [UInt8] = []
-            out.reserveCapacity(bytes.count + bytes.count / 4)
-            var copied = 0
-            func copy(to end: Int) {
-                out += bytes[copied..<end]
-                copied = end
+        func marked(_ numbers: Numbers, tag: String, cssClass: String) -> String {
+            var pieces = numbers.places.map {
+                (offset: $0.offset, text: "<span class=\"diff-place\" data-change=\"\($0.number)\"></span>")
             }
-
             var t = 0
             while t < tokens.count {
-                guard changed[t] else { t += 1; continue }
+                let number = numbers.ofToken[t]
+                guard number > 0 else { t += 1; continue }
                 switch tokens[t].mark {
                 case .attribute(let place):
-                    copy(to: place)
-                    out += " class=\"\(cssClass)\"".utf8
+                    pieces.append((place, " class=\"\(cssClass)\" data-change=\"\(number)\""))
                 case .classValue(let place):
-                    copy(to: place)
-                    out += " \(cssClass)".utf8
+                    // The quote after it is there already.
+                    pieces.append((place, " \(cssClass)\" data-change=\"\(number)"))
                 case .text:
                     // One mark for words in a row, with the spaces between them.
-                    copy(to: tokens[t].range.lowerBound)
+                    pieces.append((tokens[t].range.lowerBound, "<\(tag) class=\"\(cssClass)\" data-change=\"\(number)\">"))
                     let piece = tokens[t].piece
-                    while t + 1 < tokens.count, changed[t + 1], tokens[t + 1].piece == piece { t += 1 }
-                    out += "<\(tag) class=\"\(cssClass)\">".utf8
-                    copy(to: tokens[t].range.upperBound)
-                    out += "</\(tag)>".utf8
+                    while t + 1 < tokens.count, numbers.ofToken[t + 1] == number, tokens[t + 1].piece == piece { t += 1 }
+                    pieces.append((tokens[t].range.upperBound, "</\(tag)>"))
                 }
                 t += 1
             }
-            copy(to: bytes.count)
+
+            // No two are at the same offset: a place is beside unchanged tokens.
+            pieces.sort { $0.offset < $1.offset }
+            var out: [UInt8] = []
+            out.reserveCapacity(bytes.count + pieces.reduce(0) { $0 + $1.text.utf8.count })
+            var copied = 0
+            for piece in pieces {
+                out += bytes[copied..<piece.offset]
+                out += piece.text.utf8
+                copied = piece.offset
+            }
+            out += bytes[copied...]
             return String(decoding: out, as: UTF8.self)
+        }
+
+        // MARK: Steps
+
+        /// Of the tokens in `range`, how many start a block. So does the end.
+        func blockStarts(in range: ClosedRange<Int>) -> Int {
+            range.reduce(0) { $0 + ($1 == tokens.count || isBlockStart[$1] ? 1 : 0) }
+        }
+
+        /// Where, before token `t`, something is missing that starts with token
+        /// `first` of the other page. nil if this page is empty.
+        func place(before t: Int, for first: Int, of other: Page) -> Int? {
+            if t > 0, t == tokens.count || !other.isBlockStart[first] { return tokens[t - 1].end }
+            return t < tokens.count ? tokens[t].range.lowerBound : nil
         }
     }
 }

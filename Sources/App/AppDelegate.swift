@@ -227,6 +227,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DocumentWindowRegistry.shared.focusedController()?.toggleMath()
     }
 
+    @objc func nextChange(_ sender: Any?) {
+        DocumentWindowRegistry.shared.focusedController()?.stepChange(1)
+    }
+
+    @objc func previousChange(_ sender: Any?) {
+        DocumentWindowRegistry.shared.focusedController()?.stepChange(-1)
+    }
+
     // MARK: - Find in page (Cmd-F / Cmd-G / Cmd-Shift-G)
 
     @objc func performFind(_ sender: Any?) {

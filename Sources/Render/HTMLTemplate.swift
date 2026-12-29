@@ -162,6 +162,18 @@ enum HTMLTemplate {
             white-space: nowrap;
             box-sizing: border-box;
           }
+          .compare-steps { display: flex; align-items: center; gap: 4px; flex-shrink: 0; margin-right: 8px; }
+          .compare-steps[hidden] { display: none; }
+          .compare-steps button {
+            padding: 1px 8px;
+            font: inherit;
+            font-size: 11px;
+            color: var(--color-fg-default);
+            background: var(--color-canvas-default);
+            border: 1px solid var(--color-border-default);
+            border-radius: 4px;
+          }
+          .compare-steps button:active { background: var(--color-border-default); }
           .compare-panes {
             display: flex;
             flex: 1 1 0;
@@ -245,7 +257,7 @@ enum HTMLTemplate {
           @media print {
             html, body { height: auto; overflow: visible; }
             body { display: block; font-size: 1rem; }
-            .scrollbar-track { display: none; }
+            .scrollbar-track, .compare-steps { display: none; }
             .pane-wrapper { display: block; }
             .compare-pane { overflow: visible; }
           }
@@ -253,6 +265,11 @@ enum HTMLTemplate {
         </head>
         <body>
         <div class="compare-header">
+          <span class="compare-steps" hidden>
+            <button id="previous-change" title="Previous change (p)" aria-label="Previous change">↑</button>
+            <button id="next-change" title="Next change (n)" aria-label="Next change">↓</button>
+            <span id="change-count" aria-live="polite"></span>
+          </span>
           <span>Older: <strong>\(leftEsc)</strong></span>
           <span style="opacity:0.6">•</span>
           <span>\(statsEsc)</span>

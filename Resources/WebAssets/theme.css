@@ -109,6 +109,11 @@ hr.diff-removed, hr.diff-added { border-top-color: var(--diff-fg); }
 pre .diff-removed, pre .diff-added { padding: 0; }
 .hljs .diff-removed { color: inherit; background-color: #ffcccc; }
 .hljs .diff-added   { color: inherit; background-color: #b8f5b8; }
+/* The change that was stepped to. Of a .diff-place, which is empty, this shows a bar. */
+@media screen {
+  .diff-current { outline: 2px solid var(--color-accent-fg) !important; outline-offset: 1px; }
+  .diff-place.diff-current { outline-width: 1px !important; }
+}
 kbd         { font-family: var(--code-font, monospace); font-size: 0.85em;
               border: 1px solid var(--color-border-default);
               border-radius: 3px; padding: 2px 5px;

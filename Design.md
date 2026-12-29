@@ -261,7 +261,15 @@ preformatted text:
   the right. Each is confined to its own folder. Two versions of one file both
   show the images there are now.
 - A document cannot bring marks of its own: the sanitizer drops classes that
-  start with `diff-`.
+  start with `diff-`, and all `data-` attributes.
+- Next and previous change: `DiffAnnotator` numbers the changes, in `data-change`
+  on the marks. Marks with nothing unchanged between them are one change, and so
+  are those in one paragraph, one table row, or lines of code that follow each
+  other. A side with no mark for a change gets an empty
+  `<span class="diff-place">` where that would be, so each change has a place on
+  both. `compare.js` scrolls both panes to put it at the same height. It goes on
+  from the change shown last or, if the reader has scrolled since, from there. It
+  stops at the first and the last.
 
 ---
 

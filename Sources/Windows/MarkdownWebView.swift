@@ -465,6 +465,11 @@ final class MarkdownWebViewController: NSViewController {
         }
     }
 
+    /// Goes to the next (1) or previous (-1) change of a comparison.
+    func stepChange(_ delta: Int) {
+        webView.evaluateJavaScript("stepChange(\(delta))", completionHandler: nil)
+    }
+
     func restoreComparisonScrolls(left: Double, right: Double) {
         // Setting scrollTop will fire the 'scroll' listeners the comparison template
         // installs for its custom scrollbar thumbs, so they should track.

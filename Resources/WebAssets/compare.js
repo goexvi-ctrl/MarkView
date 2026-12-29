@@ -2,8 +2,9 @@
  *
  * HTMLTemplate.buildComparison makes the page, and DiffAnnotator has marked the
  * differences in it with the classes diff-removed (left) and diff-added (right).
- * This typesets the documents as app.js does for a single one, and runs the
- * scrollbars of the two panes, which show where the marks are.
+ * This typesets the documents as app.js does for a single one, runs the
+ * scrollbars of the two panes, which show where the marks are, and steps from
+ * change to change.
  */
 'use strict';
 
@@ -20,9 +21,11 @@ function highlightKeepingMarks(code) {
     if (mark) marks.push({ start: position, end: end, like: mark });
     position = end;
   });
-  if (marks.length) code.textContent = code.textContent;
+  const places = placesIn(code);
+  if (marks.length || places.length) code.textContent = code.textContent;
   hljs.highlightElement(code);
   if (marks.length) putMarks(code, marks);
+  if (places.length) putPlaces(code, places);
 }
 
 function textNodes(el) {
@@ -53,6 +56,32 @@ function putMarks(code, marks) {
     if (done < end) pieces.append(text.slice(done - start));
     node.replaceWith(pieces);
   });
+}
+
+// The empty elements that say where a change of the other side would be.
+function placesIn(code) {
+  const places = [];
+  const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let position = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.nodeType === Node.TEXT_NODE) position += node.nodeValue.length;
+    else if (node.classList.contains('diff-place')) places.push({ at: position, el: node });
+  }
+  return places;
+}
+
+function putPlaces(code, places) {
+  let position = 0, p = 0;
+  textNodes(code).forEach(function(node) {
+    const start = position;
+    position += node.nodeValue.length;
+    // Cut off from the end, so that the offsets before stay right.
+    const first = p;
+    while (p < places.length && places[p].at < position) p++;
+    for (let k = p - 1; k >= first; k--) node.splitText(places[k].at - start).before(places[k].el);
+  });
+  places.slice(p).forEach(place => code.append(place.el));
 }
 
 // ---- Scrollbars ----
@@ -131,6 +160,129 @@ function setUpPane(side, markSelector) {
   observer.observe(pane.querySelector('.pane-content'));
 }
 
+// ---- Previous and next change ----
+// Marks have the number of their change in data-change, a diagram those of all
+// changes in it. Every change has an element on both sides: where one side has
+// nothing marked, it has an empty .diff-place.
+
+let changes = [];       // of each, its numbers
+let currentChange = -1;
+let shownAt = [0, 0];   // where the panes were scrolled to for it
+
+const panes = () => ['left-pane', 'right-pane'].map(id => document.getElementById(id));
+
+function findChanges() {
+  const last = new Map();  // number -> the change it is in
+  document.querySelectorAll('.compare-pane [data-change]').forEach(function(el) {
+    const joined = new Set();
+    el.dataset.change.split(' ').forEach(function(number) {
+      (last.get(number) || [number]).forEach(n => joined.add(n));
+    });
+    const change = Array.from(joined);
+    change.forEach(number => last.set(number, change));
+  });
+  changes = Array.from(new Set(last.values()));
+  changes.forEach(change => change.sort((a, b) => a - b));
+  changes.sort((a, b) => a[0] - b[0]);
+}
+
+function elementsOf(change, pane) {
+  return Array.from(pane.querySelectorAll(change.map(number => '[data-change~="' + number + '"]').join()));
+}
+
+// From where to where a change reaches, as scroll positions of the pane.
+function extentOf(change, pane) {
+  const zero = pane.getBoundingClientRect().top - pane.scrollTop;
+  let top = Infinity, bottom = -Infinity;
+  elementsOf(change, pane).forEach(function(el) {
+    // What is not laid out: in a closed <details>, or a place between blocks.
+    if (el.getClientRects().length === 0 && el.nextElementSibling) el = el.nextElementSibling;
+    while (el !== pane && el.getClientRects().length === 0) el = el.parentElement;
+    const box = el.getBoundingClientRect();
+    top = Math.min(top, box.top - zero);
+    bottom = Math.max(bottom, box.bottom - zero);
+  });
+  return top <= bottom ? { top: top, bottom: bottom } : { top: 0, bottom: 0 };
+}
+
+// Where in the window a change is put.
+const changeLine = () => panes()[0].clientHeight / 4;
+
+function showChange(index) {
+  currentChange = index;
+  document.querySelectorAll('.diff-current').forEach(el => el.classList.remove('diff-current'));
+  const both = panes();
+  both.forEach(function(pane) {
+    elementsOf(changes[index], pane).forEach(function(el) {
+      el.classList.add('diff-current');
+      for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+    });
+  });
+
+  // At the same height on both sides if they can be scrolled that far, and
+  // higher up if there is much of it.
+  const height = both[0].clientHeight;
+  const extents = both.map(pane => extentOf(changes[index], pane));
+  const lowest = height - 16 - Math.max(...extents.map(e => e.bottom - e.top));  // to show all of it
+  let line = Math.max(Math.min(changeLine(), lowest), 16);
+  line = Math.min(line, ...extents.map(e => e.top));
+  line = Math.max(line, ...both.map((pane, i) => extents[i].top - (pane.scrollHeight - pane.clientHeight)));
+  line = Math.min(line, Math.max(lowest, height / 2));
+  both.forEach(function(pane, i) {
+    pane.scrollTop = extents[i].top - line;
+    showSideways(elementsOf(changes[index], pane)[0], pane);
+  });
+  shownAt = both.map(pane => pane.scrollTop);
+  showCount();
+}
+
+// Scrolls wide code or a wide table to where the change is.
+function showSideways(el, pane) {
+  if (!el) return;
+  for (let box = el.parentElement; pane.contains(box); box = box.parentElement) {
+    if (box.scrollWidth <= box.clientWidth) continue;
+    const inner = el.getBoundingClientRect(), outer = box.getBoundingClientRect();
+    if (inner.left < outer.left || Math.min(inner.right, inner.left + 80) > outer.right) {
+      box.scrollLeft += inner.left - outer.left - box.clientWidth / 4;
+    }
+  }
+}
+
+// From the change shown last or, if the reader has scrolled since, from there.
+function stepChange(delta) {
+  const moved = panes().findLast((pane, i) => Math.abs(pane.scrollTop - shownAt[i]) > 2);
+  let next = currentChange < 0 && delta < 0 ? -1 : currentChange + delta;
+  if (moved) {
+    const y = moved.scrollTop, end = moved.scrollHeight - moved.clientHeight;
+    if (y <= 0) next = delta > 0 ? 0 : -1;
+    else if (y >= end - 1) next = delta > 0 ? changes.length : changes.length - 1;
+    else {
+      const tops = changes.map(change => extentOf(change, moved).top - changeLine());
+      next = delta > 0 ? tops.findIndex(top => top > y + 2) : tops.findLastIndex(top => top < y - 2);
+    }
+  }
+  if (changes[next]) showChange(next);
+}
+
+function showCount() {
+  const n = changes.length;
+  document.querySelector('.compare-steps').hidden = n === 0;
+  document.getElementById('change-count').textContent =
+    currentChange < 0 ? n + (n === 1 ? ' change' : ' changes') : (currentChange + 1) + ' of ' + n;
+}
+
+function setUpSteps() {
+  findChanges();
+  showCount();
+  document.getElementById('previous-change').addEventListener('click', () => stepChange(-1));
+  document.getElementById('next-change').addEventListener('click', () => stepChange(1));
+  document.addEventListener('keydown', function(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select')) return;
+    if (e.key === 'n') stepChange(1);
+    else if (e.key === 'p') stepChange(-1);
+  });
+}
+
 // ---- Called from Swift, as for a single document ----
 
 function setAppearance(mode) {
@@ -152,4 +304,5 @@ document.addEventListener('DOMContentLoaded', function() {
   try { runKaTeX(); } catch (e) { console.error(e); }
   setUpPane('left', '.diff-removed');
   setUpPane('right', '.diff-added');
+  setUpSteps();
 });

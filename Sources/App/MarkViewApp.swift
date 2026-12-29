@@ -188,6 +188,18 @@ private struct CompareCommands: View {
             }
             .disabled(!menuState.focusedDocumentInGit)
 
+            Button("Next Change") {
+                NSApp.sendAction(#selector(AppDelegate.nextChange(_:)), to: nil, from: nil)
+            }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .control])
+            .disabled(!menuState.isComparing)
+
+            Button("Previous Change") {
+                NSApp.sendAction(#selector(AppDelegate.previousChange(_:)), to: nil, from: nil)
+            }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .control])
+            .disabled(!menuState.isComparing)
+
             Button("View Previous Version") {
                 NSApp.sendAction(#selector(AppDelegate.debugViewFirstHistoricalVersion(_:)), to: nil, from: nil)
             }
@@ -210,6 +222,7 @@ final class MenuCommandState: ObservableObject {
     @Published private(set) var canToggleMath = false
     @Published private(set) var typesetsMath = true
     @Published private(set) var showsOutline = false
+    @Published private(set) var isComparing = false
 
     private init() {
         let nc = NotificationCenter.default
@@ -233,6 +246,7 @@ final class MenuCommandState: ObservableObject {
         canToggleMath = controller?.canToggleMath ?? false
         typesetsMath = controller?.typesetsMath ?? true
         showsOutline = controller?.showsOutline ?? false
+        isComparing = controller?.isComparing ?? false
     }
 }
 

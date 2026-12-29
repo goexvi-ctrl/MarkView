@@ -101,6 +101,7 @@ async function renderMermaidDiagram(container, source) {
     console.error('Mermaid render failed:', err);
     const fb = document.createElement('pre');
     fb.className = container.className.replace('mermaid', 'mermaid-fallback');
+    if (container.dataset.change) fb.dataset.change = container.dataset.change;
     fb.innerHTML = '<div style="font-size:10px;opacity:0.6;margin-bottom:4px;">[mermaid source – render failed]</div><code>' + escapeHtml(source) + '</code>';
     container.replaceWith(fb);
     return false;
@@ -151,6 +152,8 @@ function runMermaid() {
     // In a comparison a diagram is marked as a whole.
     const mark = codeEl.querySelector('.diff-removed, .diff-added');
     if (mark) container.classList.add(mark.className);
+    const changes = Array.from(codeEl.querySelectorAll('[data-change]'), el => el.dataset.change);
+    if (changes.length) container.dataset.change = Array.from(new Set(changes)).join(' ');
 
     pre.parentNode.replaceChild(container, pre);
 
