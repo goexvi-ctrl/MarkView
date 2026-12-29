@@ -195,6 +195,7 @@ enum HTMLTemplate {
             padding: 12px 16px;
             box-sizing: border-box;
             scrollbar-width: none; /* Firefox */
+            outline: none;
           }
           .compare-pane::-webkit-scrollbar {
             display: none; /* Chrome/Safari/Edge */
@@ -278,7 +279,7 @@ enum HTMLTemplate {
         </div>
         <div class="compare-panes">
           <div class="pane-wrapper">
-            <div class="compare-pane" id="left-pane">
+            <div class="compare-pane" id="left-pane" tabindex="0">
               <div class="pane-label">\(leftEsc)</div>
               <div class="pane-content"><template>\(leftBody)</template></div>
             </div>
@@ -287,7 +288,7 @@ enum HTMLTemplate {
             </div>
           </div>
           <div class="pane-wrapper">
-            <div class="compare-pane" id="right-pane">
+            <div class="compare-pane" id="right-pane" tabindex="0">
               <div class="pane-label">\(rightEsc)</div>
               <div class="pane-content"><template>\(rightBody)</template></div>
             </div>

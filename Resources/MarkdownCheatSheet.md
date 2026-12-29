@@ -351,16 +351,4 @@ You can include **Markdown** inside.
 
 ## MarkView Shortcuts
 
-| Action | Shortcut |
-|:-------|:---------|
-| Open file | ⌘O |
-| Open recent | File > Open Recent |
-| Increase font size | ⌘= |
-| Decrease font size | ⌘− |
-| Actual size | ⌘0 |
-| Print | ⌘P |
-| Export as PDF | File > Export as PDF… |
-| Show / hide outline | ⌃⌘S |
-| Settings | ⌘, |
-| Typeset formulas on / off | ⇧⌘M |
-| Cheat sheet | ⌘/ |
+Press **?** in any document, or choose **Help > Keyboard Shortcuts** (⌥⌘/).

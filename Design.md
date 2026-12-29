@@ -106,6 +106,7 @@ MarkView/
       DocumentWindowRegistry.swift
       MarkdownWebView.swift     # NSViewRepresentable / WKWebView host
       WebViewCoordinator.swift  # WKNavigationDelegate + WKScriptMessageHandler
+      ShortcutsPanel.swift      # the list of keys ("?")
     Model/
       MarkdownDocument.swift
       DocumentKey.swift         # URL canonicalization

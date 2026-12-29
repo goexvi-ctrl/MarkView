@@ -278,8 +278,9 @@ function setUpSteps() {
   document.getElementById('next-change').addEventListener('click', () => stepChange(1));
   document.addEventListener('keydown', function(e) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select')) return;
-    if (e.key === 'n') stepChange(1);
-    else if (e.key === 'p') stepChange(-1);
+    if (e.key !== 'n' && e.key !== 'p') return;
+    e.preventDefault();  // a key that is not used beeps
+    stepChange(e.key === 'n' ? 1 : -1);
   });
 }
 
@@ -305,4 +306,10 @@ document.addEventListener('DOMContentLoaded', function() {
   setUpPane('left', '.diff-removed');
   setUpPane('right', '.diff-added');
   setUpSteps();
+  // The page itself does not scroll, so without this space and the arrow keys
+  // would do nothing until a click in a pane. Not done before there is a key, as
+  // it would take the keyboard from the find bar.
+  document.addEventListener('keydown', function() {
+    if (document.activeElement === document.body) document.getElementById('right-pane').focus({ preventScroll: true });
+  }, true);
 });

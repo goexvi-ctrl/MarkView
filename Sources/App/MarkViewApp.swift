@@ -54,6 +54,11 @@ struct MarkViewApp: App {
 
             // Help menu
             CommandGroup(replacing: .help) {
+                Button("Keyboard Shortcuts") {
+                    ShortcutsPanel.toggle()
+                }
+                .keyboardShortcut("/", modifiers: [.command, .option])
+
                 Button("Markdown Cheat Sheet") {
                     appDelegate.openCheatSheet()
                 }

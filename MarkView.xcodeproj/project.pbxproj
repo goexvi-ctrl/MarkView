@@ -17,6 +17,7 @@
 		5F002016000000000000BBBB /* InfoBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001016000000000000BBBB /* InfoBanner.swift */; };
 		5F002017000000000000BBBB /* FindBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001017000000000000BBBB /* FindBar.swift */; };
 		5FOUTS01000000000000DDDD /* OutlineSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FOUTS00000000000000DDDD /* OutlineSidebar.swift */; };
+		5FKEYS01000000000000DDDD /* ShortcutsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FKEYS00000000000000DDDD /* ShortcutsPanel.swift */; };
 		5FPRNT01000000000000DDDD /* Printing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPRNT00000000000000DDDD /* Printing.swift */; };
 		5F002020000000000000BBBB /* MarkdownDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001020000000000000BBBB /* MarkdownDocument.swift */; };
 		5F002021000000000000BBBB /* DocumentKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001021000000000000BBBB /* DocumentKey.swift */; };
@@ -120,6 +121,7 @@
 		5F001016000000000000BBBB /* InfoBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InfoBanner.swift; sourceTree = "<group>"; };
 		5F001017000000000000BBBB /* FindBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindBar.swift; sourceTree = "<group>"; };
 		5FOUTS00000000000000DDDD /* OutlineSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineSidebar.swift; sourceTree = "<group>"; };
+		5FKEYS00000000000000DDDD /* ShortcutsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsPanel.swift; sourceTree = "<group>"; };
 		5FPRNT00000000000000DDDD /* Printing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Printing.swift; sourceTree = "<group>"; };
 		5F001020000000000000BBBB /* MarkdownDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownDocument.swift; sourceTree = "<group>"; };
 		5F001021000000000000BBBB /* DocumentKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentKey.swift; sourceTree = "<group>"; };
@@ -259,6 +261,7 @@
 				5F001013000000000000BBBB /* WebViewCoordinator.swift */,
 				5F001017000000000000BBBB /* FindBar.swift */,
 				5FOUTS00000000000000DDDD /* OutlineSidebar.swift */,
+				5FKEYS00000000000000DDDD /* ShortcutsPanel.swift */,
 				5FPRNT00000000000000DDDD /* Printing.swift */,
 			);
 			path = Windows;
@@ -539,6 +542,7 @@
 				5F002013000000000000BBBB /* WebViewCoordinator.swift in Sources */,
 				5F002017000000000000BBBB /* FindBar.swift in Sources */,
 				5FOUTS01000000000000DDDD /* OutlineSidebar.swift in Sources */,
+				5FKEYS01000000000000DDDD /* ShortcutsPanel.swift in Sources */,
 				5FPRNT01000000000000DDDD /* Printing.swift in Sources */,
 				5F002020000000000000BBBB /* MarkdownDocument.swift in Sources */,
 				5F002021000000000000BBBB /* DocumentKey.swift in Sources */,

@@ -129,6 +129,10 @@ Not sure what syntax MarkView understands? **Help ▸ Markdown Cheat Sheet**
 
 ## Keyboard shortcuts
 
+Press `?` in any document to see all of them in a small window that floats over
+it, so you can try a key while you read. `?` or `Esc` closes it. It is also
+under **Help ▸ Keyboard Shortcuts**.
+
 | Action | Shortcut |
 | --- | --- |
 | Open | `⌘O` |
@@ -142,6 +146,9 @@ Not sure what syntax MarkView understands? **Help ▸ Markdown Cheat Sheet**
 | Typeset formulas on / off | `⇧⌘M` |
 | Compare with file | `⇧⌘D` |
 | Next / previous change | `⌃⌘↓` / `⌃⌘↑` or `n` / `p` |
+| Older / newer version in git | `←` / `→` or `,` / `.` |
+| The same in a new window | `⇧←` / `⇧→` or `<` / `>` |
+| List of all shortcuts | `?` or `⌥⌘/` |
 | Markdown cheat sheet | `⌘/` |
 | Settings | `⌘,` |
 

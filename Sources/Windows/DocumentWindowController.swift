@@ -279,6 +279,19 @@ final class DocumentWindowController: NSWindowController {
         window?.addTitlebarAccessoryViewController(accessory)
     }
 
+    // MARK: - List of keys
+
+    /// Gets the keys that neither the page nor a text field had a use for.
+    override func keyDown(with event: NSEvent) {
+        if event.characters == "?" {
+            ShortcutsPanel.toggle()
+        } else if event.characters == "\u{1B}", ShortcutsPanel.isShown {
+            ShortcutsPanel.hide()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
     // MARK: - Print
 
     var isComparing: Bool { fileComparison != nil || comparisonVersions != nil }
