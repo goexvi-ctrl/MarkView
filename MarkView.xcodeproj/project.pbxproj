@@ -44,7 +44,6 @@
 		5F002055000000000000BBBB /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 5F001055000000000000BBBB /* AppIcon.icns */; };
 		5F003085000000000000BBBB /* GoldenRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001085000000000000BBBB /* GoldenRendererTests.swift */; };
 		5F00PKG2000000000000BBBB /* CmarkGFM in Frameworks */ = {isa = PBXBuildFile; productRef = 5F00PKG1000000000000BBBB /* CmarkGFM */; };
-		5F00PKG5000000000000BBBB /* BeautifulMermaid in Frameworks */ = {isa = PBXBuildFile; productRef = 5F00PKG4000000000000BBBB /* BeautifulMermaid */; };
 		5FPADB00000000000000CCCC /* LocalImageRewriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPADF08000000000000CCCC /* LocalImageRewriter.swift */; };
 		5FSECB01000000000000DDDD /* LocalImagePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FSECF01000000000000DDDD /* LocalImagePolicy.swift */; };
 		5FPADB01000000000000CCCC /* MarkViewPadApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPADF01000000000000CCCC /* MarkViewPadApp.swift */; };
@@ -72,6 +71,10 @@
 		5FSHRE03000000000000CCCC /* MarkViewShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5FSHRE04000000000000CCCC /* MarkViewShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5FSHRE10000000000000CCCC /* SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FSHRE12000000000000CCCC /* SharedInbox.swift */; };
 		5FSHRE11000000000000CCCC /* SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FSHRE12000000000000CCCC /* SharedInbox.swift */; };
+		5FLICS01000000000000BBBB /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 5FLICS01000000000000AAAA /* LICENSE */; };
+		5FLICS01000000000000CCCC /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 5FLICS01000000000000AAAA /* LICENSE */; };
+		5FLICS02000000000000BBBB /* THIRD_PARTY_LICENSES in Resources */ = {isa = PBXBuildFile; fileRef = 5FLICS02000000000000AAAA /* THIRD_PARTY_LICENSES */; };
+		5FLICS02000000000000CCCC /* THIRD_PARTY_LICENSES in Resources */ = {isa = PBXBuildFile; fileRef = 5FLICS02000000000000AAAA /* THIRD_PARTY_LICENSES */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -162,6 +165,8 @@
 		5FSHRE04000000000000CCCC /* MarkViewShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MarkViewShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5FSHRE05000000000000CCCC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5FSHRE12000000000000CCCC /* SharedInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedInbox.swift; sourceTree = "<group>"; };
+		5FLICS01000000000000AAAA /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
+		5FLICS02000000000000AAAA /* THIRD_PARTY_LICENSES */ = {isa = PBXFileReference; lastKnownFileType = text; path = THIRD_PARTY_LICENSES; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -170,7 +175,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				5F00PKG2000000000000BBBB /* CmarkGFM in Frameworks */,
-				5F00PKG5000000000000BBBB /* BeautifulMermaid in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -209,6 +213,8 @@
 				5F00GRP2000000000000BBBB /* Sources */,
 				5F00GRP8000000000000BBBB /* Resources */,
 				5F00GRPA000000000000BBBB /* Tests */,
+				5FLICS01000000000000AAAA /* LICENSE */,
+				5FLICS02000000000000AAAA /* THIRD_PARTY_LICENSES */,
 				5F001060000000000000BBBB /* Info.plist */,
 				5FPADF06000000000000CCCC /* Info-iPad.plist */,
 				5FSHRE07000000000000CCCC /* ShareExtension */,
@@ -362,7 +368,6 @@
 			name = MarkView;
 			packageProductDependencies = (
 				5F00PKG1000000000000BBBB /* CmarkGFM */,
-				5F00PKG4000000000000BBBB /* BeautifulMermaid */,
 			);
 			productName = MarkView;
 			productReference = 5F001070000000000000BBBB /* MarkView.app */;
@@ -455,7 +460,6 @@
 			mainGroup = 5F00GRP1000000000000BBBB /* MarkView */;
 			packageReferences = (
 				5F00PKG0000000000000BBBB /* XCLocalSwiftPackageReference "Vendor/CmarkGFM" */,
-				5F00PKG3000000000000BBBB /* XCRemoteSwiftPackageReference "beautiful-mermaid-swift" */,
 			);
 			productRefGroup = 5F00GRP0000000000000BBBB /* Products */;
 			projectDirPath = "";
@@ -477,6 +481,8 @@
 				5F002053000000000000BBBB /* WebAssets in Resources */,
 				5F002054000000000000BBBB /* MarkdownCheatSheet.md in Resources */,
 				5F002055000000000000BBBB /* AppIcon.icns in Resources */,
+				5FLICS01000000000000BBBB /* LICENSE in Resources */,
+				5FLICS02000000000000BBBB /* THIRD_PARTY_LICENSES in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -486,6 +492,8 @@
 			files = (
 				5FPADB16000000000000CCCC /* WebAssets in Resources */,
 				5FPADB17000000000000CCCC /* Assets.xcassets in Resources */,
+				5FLICS01000000000000CCCC /* LICENSE in Resources */,
+				5FLICS02000000000000CCCC /* THIRD_PARTY_LICENSES in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -984,27 +992,11 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		5F00PKG3000000000000BBBB /* XCRemoteSwiftPackageReference "beautiful-mermaid-swift" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/lukilabs/beautiful-mermaid-swift";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.0.4;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
 /* Begin XCSwiftPackageProductDependency section */
 		5F00PKG1000000000000BBBB /* CmarkGFM */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 5F00PKG0000000000000BBBB /* XCLocalSwiftPackageReference "Vendor/CmarkGFM" */;
 			productName = CmarkGFM;
-		};
-		5F00PKG4000000000000BBBB /* BeautifulMermaid */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 5F00PKG3000000000000BBBB /* XCRemoteSwiftPackageReference "beautiful-mermaid-swift" */;
-			productName = BeautifulMermaid;
 		};
 		5FPADP01000000000000CCCC /* CmarkGFM */ = {
 			isa = XCSwiftPackageProductDependency;
