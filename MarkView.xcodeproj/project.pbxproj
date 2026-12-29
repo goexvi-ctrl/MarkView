@@ -50,6 +50,7 @@
 		5FPADB03000000000000CCCC /* DocumentViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPADF03000000000000CCCC /* DocumentViewerView.swift */; };
 		5FPADB04000000000000CCCC /* PadWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPADF04000000000000CCCC /* PadWebView.swift */; };
 		5FPADB05000000000000CCCC /* PadSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FPADF05000000000000CCCC /* PadSettingsView.swift */; };
+		5FLICV02000000000000DDDD /* LicensesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FLICV00000000000000DDDD /* LicensesView.swift */; };
 		5FPADB06000000000000CCCC /* MarkdownDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001020000000000000BBBB /* MarkdownDocument.swift */; };
 		5FPADB07000000000000CCCC /* DocumentKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001021000000000000BBBB /* DocumentKey.swift */; };
 		5FPADB08000000000000CCCC /* MarkdownRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F001030000000000000BBBB /* MarkdownRenderer.swift */; };
@@ -154,6 +155,7 @@
 		5FPADF03000000000000CCCC /* DocumentViewerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentViewerView.swift; sourceTree = "<group>"; };
 		5FPADF04000000000000CCCC /* PadWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadWebView.swift; sourceTree = "<group>"; };
 		5FPADF05000000000000CCCC /* PadSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadSettingsView.swift; sourceTree = "<group>"; };
+		5FLICV00000000000000DDDD /* LicensesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LicensesView.swift; sourceTree = "<group>"; };
 		5FPADF06000000000000CCCC /* Info-iPad.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-iPad.plist"; sourceTree = "<group>"; };
 		5FPADF10000000000000CCCC /* MarkViewURLParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkViewURLParser.swift; sourceTree = "<group>"; };
 		5FPADF11000000000000CCCC /* DocumentTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentTabs.swift; sourceTree = "<group>"; };
@@ -334,6 +336,7 @@
 				5FPADF03000000000000CCCC /* DocumentViewerView.swift */,
 				5FPADF04000000000000CCCC /* PadWebView.swift */,
 				5FPADF05000000000000CCCC /* PadSettingsView.swift */,
+				5FLICV00000000000000DDDD /* LicensesView.swift */,
 				5FPADF10000000000000CCCC /* MarkViewURLParser.swift */,
 			);
 			path = iOS;
@@ -578,6 +581,7 @@
 				5FPADB03000000000000CCCC /* DocumentViewerView.swift in Sources */,
 				5FPADB04000000000000CCCC /* PadWebView.swift in Sources */,
 				5FPADB05000000000000CCCC /* PadSettingsView.swift in Sources */,
+				5FLICV02000000000000DDDD /* LicensesView.swift in Sources */,
 				5FPADB19000000000000CCCC /* MarkViewURLParser.swift in Sources */,
 				5FPADB06000000000000CCCC /* MarkdownDocument.swift in Sources */,
 				5FPADB07000000000000CCCC /* DocumentKey.swift in Sources */,

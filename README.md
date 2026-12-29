@@ -197,4 +197,5 @@ MarkView is distributed under the 3-clause BSD license; see [`LICENSE`](LICENSE)
 
 It bundles cmark-gfm, highlight.js, KaTeX and Mermaid. Their licenses, and those
 of the packages compiled into Mermaid, are in
-[`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES).
+[`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES). Both files are in the apps; the
+iPad app shows them under **Settings ▸ Licenses**.

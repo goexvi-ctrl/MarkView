@@ -35,6 +35,9 @@ struct PadSettingsView: View {
                 } footer: {
                     Text("Renders raw HTML in documents without sanitizing. Only enable for trusted files.")
                 }
+                Section {
+                    NavigationLink("Licenses") { LicensesView() }
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
