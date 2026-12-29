@@ -102,6 +102,7 @@ async function renderMermaidDiagram(container, source) {
     const fb = document.createElement('pre');
     fb.className = container.className.replace('mermaid', 'mermaid-fallback');
     if (container.dataset.change) fb.dataset.change = container.dataset.change;
+    fb.dataset.sameText = container.dataset.sameText;
     fb.innerHTML = '<div style="font-size:10px;opacity:0.6;margin-bottom:4px;">[mermaid source – render failed]</div><code>' + escapeHtml(source) + '</code>';
     container.replaceWith(fb);
     return false;
@@ -154,6 +155,9 @@ function runMermaid() {
     if (mark) container.classList.add(mark.className);
     const changes = Array.from(codeEl.querySelectorAll('[data-change]'), el => el.dataset.change);
     if (changes.length) container.dataset.change = Array.from(new Set(changes)).join(' ');
+    // How much of it is the same on both sides, for compare.js.
+    codeEl.querySelectorAll('.diff-removed, .diff-added').forEach(el => el.remove());
+    container.dataset.sameText = codeEl.textContent.replace(/[ \t-\r]/g, '').length;
 
     pre.parentNode.replaceChild(container, pre);
 

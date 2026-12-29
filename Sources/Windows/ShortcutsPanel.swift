@@ -110,6 +110,7 @@ enum Shortcuts {
             Row(action: "Compare with a file", keys: ["⇧⌘D"]),
             Row(action: "Next change", keys: ["n", "⌃⌘↓"]),
             Row(action: "Previous change", keys: ["p", "⌃⌘↑"]),
+            Row(action: "Scroll sides together or not", keys: ["s"]),
         ]),
     ]
 }

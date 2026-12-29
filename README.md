@@ -37,7 +37,9 @@ the current document next to another one and marks what changed between the two
 their tables, code, formulas and pictures, and the changed words are colored in
 place; marks beside the scrollbars show where to look. **View ▸ Next Change**
 (`⌃⌘↓`, or just `n`) and **Previous Change** (`⌃⌘↑` or `p`) go from one to the
-next and bring both sides to the same spot. Good for an earlier draft
+next and bring both sides to the same spot. When you scroll one side the other
+comes along, so the same text stays at the same height; press `s` to scroll them
+separately, and again to bring them back together. Good for an earlier draft
 against a later one, or two copies of the same generated file that should be
 almost-but-not-quite identical. Both sides keep live-reloading, so if either
 file changes on disk the diff redraws itself. MarkView also remembers the
@@ -146,6 +148,7 @@ under **Help ▸ Keyboard Shortcuts**.
 | Typeset formulas on / off | `⇧⌘M` |
 | Compare with file | `⇧⌘D` |
 | Next / previous change | `⌃⌘↓` / `⌃⌘↑` or `n` / `p` |
+| Scroll both sides of a comparison together or not | `s` |
 | Older / newer version in git | `←` / `→` or `,` / `.` |
 | The same in a new window | `⇧←` / `⇧→` or `<` / `>` |
 | List of all shortcuts | `?` or `⌥⌘/` |

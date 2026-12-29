@@ -124,7 +124,7 @@ enum HTMLTemplate {
 
         return """
         <!DOCTYPE html>
-        <html lang="en" data-math="\(math ? "on" : "off")">
+        <html lang="en" data-math="\(math ? "on" : "off")" data-scroll="\(settings.scrollsSidesTogether ? "together" : "separately")">
         <head>
         <meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="\(csp)">
@@ -258,7 +258,7 @@ enum HTMLTemplate {
           @media print {
             html, body { height: auto; overflow: visible; }
             body { display: block; font-size: 1rem; }
-            .scrollbar-track, .compare-steps { display: none; }
+            .scrollbar-track, .compare-steps, #scroll-mode { display: none; }
             .pane-wrapper { display: block; }
             .compare-pane { overflow: visible; }
           }
@@ -276,6 +276,7 @@ enum HTMLTemplate {
           <span>\(statsEsc)</span>
           <span style="opacity:0.6">•</span>
           <span>Newer: <strong>\(rightEsc)</strong></span>
+          <span id="scroll-mode" style="margin-left:auto;opacity:0.7"></span>
         </div>
         <div class="compare-panes">
           <div class="pane-wrapper">

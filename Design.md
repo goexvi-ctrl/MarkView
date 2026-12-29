@@ -271,6 +271,16 @@ preformatted text:
   both. `compare.js` scrolls both panes to put it at the same height. It goes on
   from the change shown last or, if the reader has scrolled since, from there. It
   stops at the first and the last.
+- Scrolling one pane brings the other along (`compare.js`). Unmarked text is the
+  same on both sides and in the same order, so the number of its characters
+  before a point says which points belong together. Those where blocks, lines of
+  code and the text after a change start, and the changes themselves, are
+  measured once per layout; between them positions are in proportion. The panes
+  agree at a line a quarter down the window, where a step puts a change too, and
+  at the edges of the window at both ends of the document. Scrolling through what
+  only one side has, the other waits; scrolling the side without it, the other
+  catches up over up to half a window. A setting (View menu, or "s") turns it off
+  for all windows.
 
 ---
 

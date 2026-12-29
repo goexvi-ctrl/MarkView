@@ -56,6 +56,11 @@ final class SettingsStore: ObservableObject {
         didSet { ud.set(openFilesInTabs, forKey: "openFilesInTabs") }
     }
 
+    /// Whether scrolling one side of a comparison scrolls the other too.
+    @Published var scrollsSidesTogether: Bool {
+        didSet { ud.set(scrollsSidesTogether, forKey: "scrollsSidesTogether") }
+    }
+
     /// Whether a new window has the outline sidebar: as it was last set in any.
     @Published var showsOutline: Bool {
         didSet { ud.set(showsOutline, forKey: "showsOutline") }
@@ -80,6 +85,7 @@ final class SettingsStore: ObservableObject {
         showComparisonBanner = ud.bool(forKey: "showComparisonBanner")  // defaults to false
         openFilesInTabs      = ud.bool(forKey: "openFilesInTabs")       // defaults to false
         showsOutline         = ud.bool(forKey: "showsOutline")          // defaults to false
+        scrollsSidesTogether = ud.object(forKey: "scrollsSidesTogether") as? Bool ?? true
     }
 
     // CSS font-family values

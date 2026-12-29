@@ -179,6 +179,7 @@ private struct MathCommand: View {
 /// is not inside a git repository.
 private struct CompareCommands: View {
     @ObservedObject private var menuState = MenuCommandState.shared
+    @ObservedObject private var settings = SettingsStore.shared
 
     var body: some View {
         Section {
@@ -204,6 +205,9 @@ private struct CompareCommands: View {
             }
             .keyboardShortcut(.upArrow, modifiers: [.command, .control])
             .disabled(!menuState.isComparing)
+
+            Toggle("Scroll Both Sides Together", isOn: $settings.scrollsSidesTogether)
+                .disabled(!menuState.isComparing)
 
             Button("View Previous Version") {
                 NSApp.sendAction(#selector(AppDelegate.debugViewFirstHistoricalVersion(_:)), to: nil, from: nil)

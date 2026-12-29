@@ -287,6 +287,8 @@ final class DocumentWindowController: NSWindowController {
             ShortcutsPanel.toggle()
         } else if event.characters == "\u{1B}", ShortcutsPanel.isShown {
             ShortcutsPanel.hide()
+        } else if event.characters == "s", isComparing {
+            SettingsStore.shared.scrollsSidesTogether.toggle()
         } else {
             super.keyDown(with: event)
         }
@@ -1660,6 +1662,7 @@ final class DocumentWindowController: NSWindowController {
                 Task { @MainActor [weak self] in
                     guard let self, let webVC = self.webViewController else { return }
                     webVC.applySettings(SettingsStore.shared)
+                    if self.isComparing { webVC.setScrollsTogether(SettingsStore.shared.scrollsSidesTogether) }
                     if webVC.needsRerenderForSettings { self.rerender() }
                 }
             }

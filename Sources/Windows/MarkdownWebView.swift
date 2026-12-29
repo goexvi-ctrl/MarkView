@@ -471,17 +471,11 @@ final class MarkdownWebViewController: NSViewController {
     }
 
     func restoreComparisonScrolls(left: Double, right: Double) {
-        // Setting scrollTop will fire the 'scroll' listeners the comparison template
-        // installs for its custom scrollbar thumbs, so they should track.
-        let js = """
-        (function(){
-          const lp = document.getElementById('left-pane');
-          const rp = document.getElementById('right-pane');
-          if (lp) lp.scrollTop = \(left);
-          if (rp) rp.scrollTop = \(right);
-        })();
-        """
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webView.evaluateJavaScript("scrollPanes(\(left), \(right))", completionHandler: nil)
+    }
+
+    func setScrollsTogether(_ on: Bool) {
+        webView.evaluateJavaScript("setScrollsTogether(\(on))", completionHandler: nil)
     }
 
     func applySettings(_ settings: SettingsStore) {

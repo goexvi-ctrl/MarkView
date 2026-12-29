@@ -3,8 +3,8 @@
  * HTMLTemplate.buildComparison makes the page, and DiffAnnotator has marked the
  * differences in it with the classes diff-removed (left) and diff-added (right).
  * This typesets the documents as app.js does for a single one, runs the
- * scrollbars of the two panes, which show where the marks are, and steps from
- * change to change.
+ * scrollbars of the two panes, which show where the marks are, keeps the panes
+ * together when one is scrolled, and steps from change to change.
  */
 'use strict';
 
@@ -155,9 +155,166 @@ function setUpPane(side, markSelector) {
   });
 
   // Also when an image or a diagram gets its size, a <details> is opened, ...
-  const observer = new ResizeObserver(function() { updateThumb(); placeMarkers(); });
+  const observer = new ResizeObserver(function() { updateThumb(); placeMarkers(); layoutChanged(); });
   observer.observe(pane);
   observer.observe(pane.querySelector('.pane-content'));
+}
+
+// ---- Scrolling together ----
+// What is not marked is the same text on both sides, in the same order. So the
+// number of its characters before a point says which points belong together.
+// Between two such points the panes go at the same rate as far as there is as
+// much on both sides, and in proportion where there is not: while the reader
+// goes through a paragraph that only one side has, the other side waits.
+
+const panes = () => ['left-pane', 'right-pane'].map(id => document.getElementById(id));
+
+let scrollsTogether = document.documentElement.dataset.scroll === 'together';
+let meetings = null;         // [[y left, y right], ...], both ascending; null: not measured
+let lastScrolled = null;     // 0 or 1, the pane the reader scrolled
+let setHere = [NaN, NaN];    // where this script scrolled the panes to
+
+const BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, td, th, dt, dd, pre, blockquote, summary, figcaption, caption, div';
+// No text of the document, or not the same for the same source.
+const NO_TEXT = '.mermaid, .mermaid-fallback, .katex, .footnote-backref, svg, math, script, style, select, textarea, ' +
+  'title, noscript, iframe, template';
+
+// Where blocks, lines of code and what follows a change start, by the number of
+// unchanged characters before, and the first element of each change.
+function landmarksOf(pane) {
+  const texts = new Map(), marks = new Map();
+  let count = 0, block = null, isStart = true, isAfterChange = false;
+  const walker = document.createTreeWalker(pane.querySelector('.pane-content'),
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, function(node) {
+      if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+      if (node.dataset?.change) {
+        node.dataset.change.split(' ').forEach(function(n) { if (!marks.has(n)) marks.set(n, node); });
+        isStart = isAfterChange = true;
+      }
+      count += Number(node.dataset?.sameText || 0);  // of a diagram
+      return node.matches('.diff-removed, .diff-added, ' + NO_TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    });
+  while (walker.nextNode()) {
+    const node = walker.currentNode, text = node.nodeValue;
+    const itsBlock = node.parentElement.closest(BLOCKS);
+    if (itsBlock !== block) isStart = true;
+    block = itsBlock;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      if (c === 32 || (c >= 9 && c <= 13)) {
+        if (c === 10 && block.tagName === 'PRE') isStart = true;
+        continue;
+      }
+      if (isStart) texts.set(count, { node: node, at: i, isAfterChange: isAfterChange });
+      isStart = isAfterChange = false;
+      count++;
+    }
+  }
+  return { texts: texts, marks: marks, count: count };
+}
+
+function measureMeetings() {
+  const both = panes();
+  const [left, right] = both.map(landmarksOf);
+  const zero = both.map(pane => pane.getBoundingClientRect().top - pane.scrollTop);
+  const range = document.createRange();
+  function topOfText(point, side) {
+    range.setStart(point.node, point.at);
+    range.setEnd(point.node, point.at + 1);
+    const box = range.getClientRects()[0];  // none in a closed <details>
+    return box ? box.top - zero[side] : NaN;
+  }
+
+  // Those that both sides have. Of very many lines some will do.
+  let shared = left.count === right.count ? Array.from(left.texts.keys()).filter(n => right.texts.has(n)) : [];
+  const step = Math.ceil(shared.length / 4000);
+  if (step > 1) {
+    shared = shared.filter((n, i) => i % step === 0 || left.texts.get(n).isAfterChange || right.texts.get(n).isAfterChange);
+  }
+  const found = shared.map(n => [topOfText(left.texts.get(n), 0), topOfText(right.texts.get(n), 1)]);
+  left.marks.forEach(function(el, number) {
+    const other = right.marks.get(number);
+    if (other) found.push([boxOf(el, both[0]).top - zero[0], boxOf(other, both[1]).top - zero[1]]);
+  });
+
+  // By the sum, as tops of one line differ by fractions of a pixel.
+  const sorted = found.filter(m => m[0] >= 0 && m[1] >= 0).sort((a, b) => a[0] + a[1] - b[0] - b[1]);
+  meetings = [[0, 0]];
+  sorted.concat([both.map(pane => pane.scrollHeight)]).forEach(function(m) {
+    const last = meetings[meetings.length - 1];
+    meetings.push([Math.max(last[0], m[0]), Math.max(last[1], m[1])]);
+  });
+}
+
+// The place in the other pane that belongs to y in pane `from`.
+function across(from, y) {
+  const to = 1 - from;
+  let low = 0, high = meetings.length - 1;  // the last one at or above y
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (meetings[middle][from] <= y) low = middle; else high = middle - 1;
+  }
+  const a = meetings[low], b = meetings[low + 1] || a;
+  let there = b[from] > a[from] ? a[to] + (y - a[from]) / (b[from] - a[from]) * (b[to] - a[to]) : a[to];
+
+  // Where this pane has nothing of what the other one has, that would jump past
+  // it. Let it pass by instead, while the reader scrolls on by up to half a window.
+  const most = panes()[from].clientHeight / 2, end = meetings[meetings.length - 1][from];
+  for (let k = low; k > 0 && y - meetings[k][from] < most; k--) {
+    const missing = meetings[k][to] - meetings[k - 1][to];
+    if (meetings[k][from] - meetings[k - 1][from] > 2 || missing <= 2) continue;
+    const distance = Math.min(missing, most, end - meetings[k][from]);
+    there -= missing * Math.max(0, 1 - (y - meetings[k][from]) / distance);
+  }
+  return there;
+}
+
+// Scrolls the other pane to where pane `from` is.
+function bringAlong(from) {
+  if (!scrollsTogether) return;
+  if (!meetings) measureMeetings();
+  const pane = panes()[from], other = panes()[1 - from];
+  const height = pane.clientHeight, end = pane.scrollHeight - height;
+  if (end <= 0) return;
+  const y = Math.min(Math.max(pane.scrollTop, 0), end);  // it can bounce beyond
+
+  // The line in the window at which the panes agree: that of showChange, but the
+  // top edge at the start and the bottom edge at the end, so that both sides
+  // get there together.
+  const line = end < height ? height * y / end : Math.max(Math.min(changeLine(), y), height - (end - y));
+  other.scrollTop = across(from, y + line) - line;
+  setHere[1 - from] = other.scrollTop;
+}
+
+function scrollPanes(left, right) {
+  panes().forEach(function(pane, i) {
+    pane.scrollTop = [left, right][i];
+    setHere[i] = pane.scrollTop;
+  });
+  lastScrolled = null;
+}
+
+function layoutChanged() {
+  meetings = null;
+  if (lastScrolled !== null) bringAlong(lastScrolled);
+}
+
+function setScrollsTogether(on) {
+  scrollsTogether = on;
+  document.getElementById('scroll-mode').textContent = (on ? 'sides scroll together' : 'sides scroll separately') + ' (s)';
+  if (lastScrolled !== null) bringAlong(lastScrolled);
+}
+
+function setUpScrolling() {
+  panes().forEach(function(pane, i) {
+    pane.addEventListener('scroll', function() {
+      if (Math.abs(pane.scrollTop - setHere[i]) <= 1) return;  // not the reader
+      setHere[i] = NaN;
+      lastScrolled = i;
+      bringAlong(i);
+    });
+  });
+  setScrollsTogether(scrollsTogether);
 }
 
 // ---- Previous and next change ----
@@ -168,8 +325,6 @@ function setUpPane(side, markSelector) {
 let changes = [];       // of each, its numbers
 let currentChange = -1;
 let shownAt = [0, 0];   // where the panes were scrolled to for it
-
-const panes = () => ['left-pane', 'right-pane'].map(id => document.getElementById(id));
 
 function findChanges() {
   const last = new Map();  // number -> the change it is in
@@ -190,15 +345,19 @@ function elementsOf(change, pane) {
   return Array.from(pane.querySelectorAll(change.map(number => '[data-change~="' + number + '"]').join()));
 }
 
+function boxOf(el, pane) {
+  // What is not laid out: in a closed <details>, or a place between blocks.
+  if (el.getClientRects().length === 0 && el.nextElementSibling) el = el.nextElementSibling;
+  while (el !== pane && el.getClientRects().length === 0) el = el.parentElement;
+  return el.getBoundingClientRect();
+}
+
 // From where to where a change reaches, as scroll positions of the pane.
 function extentOf(change, pane) {
   const zero = pane.getBoundingClientRect().top - pane.scrollTop;
   let top = Infinity, bottom = -Infinity;
   elementsOf(change, pane).forEach(function(el) {
-    // What is not laid out: in a closed <details>, or a place between blocks.
-    if (el.getClientRects().length === 0 && el.nextElementSibling) el = el.nextElementSibling;
-    while (el !== pane && el.getClientRects().length === 0) el = el.parentElement;
-    const box = el.getBoundingClientRect();
+    const box = boxOf(el, pane);
     top = Math.min(top, box.top - zero);
     bottom = Math.max(bottom, box.bottom - zero);
   });
@@ -219,19 +378,15 @@ function showChange(index) {
     });
   });
 
-  // At the same height on both sides if they can be scrolled that far, and
-  // higher up if there is much of it.
+  // At the same height on both sides if they can be scrolled that far.
   const height = both[0].clientHeight;
   const extents = both.map(pane => extentOf(changes[index], pane));
   const lowest = height - 16 - Math.max(...extents.map(e => e.bottom - e.top));  // to show all of it
-  let line = Math.max(Math.min(changeLine(), lowest), 16);
-  line = Math.min(line, ...extents.map(e => e.top));
+  let line = Math.min(changeLine(), ...extents.map(e => e.top));
   line = Math.max(line, ...both.map((pane, i) => extents[i].top - (pane.scrollHeight - pane.clientHeight)));
   line = Math.min(line, Math.max(lowest, height / 2));
-  both.forEach(function(pane, i) {
-    pane.scrollTop = extents[i].top - line;
-    showSideways(elementsOf(changes[index], pane)[0], pane);
-  });
+  scrollPanes(extents[0].top - line, extents[1].top - line);
+  both.forEach(pane => showSideways(elementsOf(changes[index], pane)[0], pane));
   shownAt = both.map(pane => pane.scrollTop);
   showCount();
 }
@@ -305,6 +460,7 @@ document.addEventListener('DOMContentLoaded', function() {
   try { runKaTeX(); } catch (e) { console.error(e); }
   setUpPane('left', '.diff-removed');
   setUpPane('right', '.diff-added');
+  setUpScrolling();
   setUpSteps();
   // The page itself does not scroll, so without this space and the arrow keys
   // would do nothing until a click in a pane. Not done before there is a key, as
